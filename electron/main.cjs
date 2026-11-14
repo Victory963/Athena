@@ -79,6 +79,8 @@ async function ensureServer() {
   try {
     child = spawn(process.platform === "win32" ? "npx.cmd" : "npx", CONFIG.nextArgs("dev"), {
       cwd: ROOT,
+      // Same as scripts/serve.cjs: Next's anonymous usage telemetry stays off unless the owner turns it on.
+      env: { ...process.env, NEXT_TELEMETRY_DISABLED: process.env.NEXT_TELEMETRY_DISABLED ?? "1" },
       stdio: "ignore",
       windowsHide: true,
       shell: process.platform === "win32",

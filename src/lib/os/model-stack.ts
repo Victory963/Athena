@@ -91,6 +91,19 @@ function pickLocal(names: string[], want: RegExp) {
   return allowed[0] ?? null;
 }
 
+/**
+ * The light seat. ATHENA_LIGHT_MODEL wins when it is the full name of a Qwen3
+ * model that Ollama really lists and that is not an uncensored build;
+ * otherwise the longest Qwen3 name. The longest name is usually the most
+ * specific build, but it can also be the biggest one: a 30B model takes
+ * 20-30 s to load from cold, which is why the owner can pick.
+ */
+export function chooseLightModel(names: string[], preferred?: string): string | null {
+  const want = preferred?.trim();
+  if (want && names.includes(want) && /qwen3/i.test(want) && !isUncensored(want)) return want;
+  return pickLocal(names, /qwen3(\.8|:|\/|-)/i) ?? pickLocal(names, /qwen3/i);
+}
+
 export async function stackBoard(): Promise<StackBoard> {
   const now = Date.now();
   if (cache && now - cache.at < 30_000) return cache.board;
@@ -99,7 +112,7 @@ export async function stackBoard(): Promise<StackBoard> {
   const glmReady = Boolean(apiKey("ZAI_API_KEY") || apiKey("ZHIPU_API_KEY") || apiKey("GLM_API_KEY"));
   const deepseekKey = apiKey("DEEPSEEK_API_KEY");
   const hfToken = apiKey("HF_TOKEN") || apiKey("HUGGING_FACE_HUB_TOKEN");
-  const qwenLocal = pickLocal(names, /qwen3(\.8|:|\/|-)/i) ?? pickLocal(names, /qwen3/i);
+  const qwenLocal = chooseLightModel(names, process.env.ATHENA_LIGHT_MODEL);
   const primusLocal = pickLocal(names, /primus/i);
   const deepseekLocal = pickLocal(names, /deepseek.*v4|deepseek-v4|deepseek-r1|deepseek/i);
   const inspectors = { semgrep: await hasBin("semgrep"), codeql: await hasBin("codeql") };
@@ -263,15 +276,34 @@ export async function askDefender(
   return { text: null, lane, model: held ? "held" : "none" };
 }
 
+export type LocalSeatReply = {
+  text: string | null;
+  /**
+   * answered: a seat replied · no-seat: nothing local is on duty ·
+   * timeout: the seat did not answer in time (a large model loading from cold) · failed: it errored
+   */
+  outcome: "answered" | "no-seat" | "timeout" | "failed";
+};
+
+/**
+ * A 30B-class local model takes 20–30 s to load from cold on an ordinary
+ * machine; a 4B one takes a few seconds. The owner's page waits 45 s in total,
+ * so the seat gets 35 s and the rest is left for the reply.
+ */
+const LOCAL_SEAT_TIMEOUT_MS = 35_000;
+
 /**
  * Ask a seat that runs on THIS machine, with a caller-supplied system prompt.
  * Used for telemetry triage: the owner's line about their own systems is
  * labelled locally and is never sent to a hosted API for that purpose.
- * Returns the raw text, or null when no local seat is on duty.
+ * The outcome says why there is no text, so a seat that is still loading is
+ * reported as such instead of being silently skipped.
  */
-export async function askLocalSeat(system: string, user: string, options?: { json?: boolean }): Promise<string | null> {
+export async function askLocalSeatDetailed(system: string, user: string, options?: { json?: boolean }): Promise<LocalSeatReply> {
   const board = await stackBoard();
   const local = board.seats.filter((row) => row.via === "ollama" && row.localName).map((row) => String(row.localName));
+  if (!local.length) return { text: null, outcome: "no-seat" };
+  let outcome: LocalSeatReply["outcome"] = "failed";
   for (const model of local) {
     try {
       const response = await fetch(OLLAMA_CHAT, {
@@ -287,16 +319,22 @@ export async function askLocalSeat(system: string, user: string, options?: { jso
           temperature: 0,
           ...(options?.json ? { response_format: { type: "json_object" } } : {}),
         }),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(LOCAL_SEAT_TIMEOUT_MS),
       });
       if (!response.ok) continue;
       const text = replyText((await response.json()) as { choices?: { message?: { content?: string } }[] });
-      if (text) return text;
-    } catch {
+      if (text) return { text, outcome: "answered" };
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") outcome = "timeout";
       continue;
     }
   }
-  return null;
+  return { text: null, outcome };
+}
+
+/** The reply text only; null when no local seat is on duty or none answered in time. */
+export async function askLocalSeat(system: string, user: string, options?: { json?: boolean }): Promise<string | null> {
+  return (await askLocalSeatDetailed(system, user, options)).text;
 }
 
 export function speakStack(board: StackBoard) {

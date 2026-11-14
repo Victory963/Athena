@@ -3,8 +3,9 @@ import { moduleBySlug } from "./catalog";
 import { isQuestionOnly } from "./triage";
 
 /**
- * Read-only adversary profile: ARTEX (github.com/Autumn-27/artex, the
- * `artex-global` fork). Derived from a REA reverse-engineering pass over the
+ * Read-only adversary profile: ARTEX, global edition (public repository
+ * jiwoochris/artex-global; Go module path github.com/Autumn-27/artex, which
+ * is not a reachable repository). Derived from a REA reverse-engineering pass over the
  * shipped archive `Athena Bot-global-main.zip`
  * (sha256 6eeb78bf8e10fe88baaae38f468ac5ef8e5a3bfbd4527fdb2d6ce2190edf98ec,
  * inspect_artifact ev_6675ab14…, 0 integrity contradictions; web graph
@@ -30,7 +31,7 @@ export type ArtexFingerprint = {
 
 export const ARTEX_IDENTITY = {
   name: "ARTEX",
-  origin: "github.com/Autumn-27/artex · jiwoochris/artex-global",
+  origin: "全球版，公开仓库 jiwoochris/artex-global，Go 模块路径 github.com/Autumn-27/artex",
   nature: "自主进攻型渗透测试多智能体框架（Go 后端 + Next.js 管理台）",
   archiveSha256: "6eeb78bf8e10fe88baaae38f468ac5ef8e5a3bfbd4527fdb2d6ce2190edf98ec",
   reEvidence: ["ev_6675ab14 (inspect_artifact)", "ev_34c816b4 (web graph)"],

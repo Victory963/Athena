@@ -23,6 +23,7 @@ import {
   speakAdversary,
   speakRefuseTools,
   speakRun,
+  speakSeatWaking,
   speakStatus,
   speakSuggestion,
   speakTalk,
@@ -32,7 +33,7 @@ import {
 import { activeGuardLabel, guardStatus, rankGuards } from "@/lib/os/guard-rank";
 import { readPin } from "@/lib/os/guard-roster";
 import { glmStatus } from "@/lib/os/glm-resident";
-import { askDefender, askLocalSeat, isOffenseTool, isUncensored, speakStack, stackBoard } from "@/lib/os/model-stack";
+import { askDefender, askLocalSeatDetailed, isOffenseTool, isUncensored, speakStack, stackBoard } from "@/lib/os/model-stack";
 import { auditOwnerRepo, auditSpeech } from "@/lib/os/owner-audit";
 import { vetReply } from "@/lib/os/prompt-rules";
 import { FAMILY_MOVE, TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking, type Move } from "@/lib/os/triage";
@@ -427,10 +428,8 @@ export async function POST(request: Request) {
       // (a) A rule matched, but the line reads like the owner's own planned work: ask, do not cut.
       const routine = matchSymptom(message);
       // (b) Otherwise let a seat on this machine propose a reading. A proposal is never a cut.
-      const proposed =
-        !routine && worthAsking(message)
-          ? readSuggestion(await askLocalSeat(TRIAGE_SYSTEM, message, { json: true }), message)
-          : null;
+      const read = !routine && worthAsking(message) ? await askLocalSeatDetailed(TRIAGE_SYSTEM, message, { json: true }) : null;
+      const proposed = read ? readSuggestion(read.text, message) : null;
       if (routine) {
         const move = { policy: routine.policy, slug: routine.slug, seen: routine.seen };
         pendingMove = { move, at: Date.now() };
@@ -451,6 +450,9 @@ export async function POST(request: Request) {
             detail: `model read ${proposed.family}: ${proposed.evidence}`.slice(0, 240),
           },
         });
+      } else if (read?.outcome === "timeout") {
+        // The local seat is still loading. Saying so beats quietly treating an observation as small talk.
+        speech = speakSeatWaking();
       } else {
         // (c) Plain talk. The seat is given real readings, and its reply is checked before it is shown.
         const asked = await askDefender(message, await readingsDigest());

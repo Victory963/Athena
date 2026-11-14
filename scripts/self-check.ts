@@ -22,7 +22,7 @@ import { isAllInterfaces, parseSsListeners } from "../src/lib/os/host-sense";
 import { FAMILY_MOVE, isQuestionOnly, matchSymptom, readSuggestion, triageRuleSlugs, worthAsking } from "../src/lib/os/triage";
 import { vetReply } from "../src/lib/os/prompt-rules";
 import { guardRequest } from "../src/lib/os/request-guard";
-import { isOffenseTool, isUncensored, pickLane, STACK_SEATS } from "../src/lib/os/model-stack";
+import { chooseLightModel, isOffenseTool, isUncensored, pickLane, STACK_SEATS } from "../src/lib/os/model-stack";
 
 async function main() {
   const prisma = new PrismaClient();
@@ -245,6 +245,10 @@ async function main() {
   const grounded = speakGroundedStatus({ killSwitch: false, fitness: 32, catalogSize: 15, pending: 2, guardLabel: "本机词表", watch: null }).text;
   if (!/没有读数/.test(grounded) || /没有告警|一切正常|是安全的/.test(grounded)) throw new Error("如实状态不得下安全结论");
   if (parseIntent("确认").kind !== "confirm" || parseIntent("确认一下明天的会议").kind === "confirm") throw new Error("确认只认单独的一句");
+  for (const said of ["確認", "確認します。", "はい", "yes", "Confirm"]) {
+    if (parseIntent(said).kind !== "confirm") throw new Error(`「${said}」 should confirm a pending reading`);
+  }
+  if (parseIntent("確認してほしいことがあります").kind === "confirm") throw new Error("確認 only as a whole reply");
   // 模型的读法只是建议：标签必须在清单内，依据必须是主人原话
   const ownerLine = "老板的微信号被人仿冒，在群里让财务转账";
   const goodRead = readSuggestion('{"label":"inbound","evidence":"微信号被人仿冒"}', ownerLine);
@@ -327,14 +331,26 @@ async function main() {
   const keyHit = decideBreaker({ failed: 0, tasks: [], starts: [], users: ["ssh-key:owner|1794000000"], sources: [], log: "ok", tasksOk: true, startsOk: true, usersOk: true });
   if (!keyHit || keyHit.slug !== "moving-target" || !/SSH 授权公钥/.test(keyHit.fact)) throw new Error("授权公钥被改应如实说明并轮换");
   // 启动配置：默认只绑回环；端口可换；认清端口上是不是 Athena
-  const { launchConfig, identify } = require("../electron/launch-config.cjs") as {
+  const { launchConfig, identify, readDotEnv } = require("../electron/launch-config.cjs") as {
     launchConfig: (env: Record<string, string | undefined>) => { host: string; port: number; origin: string; nextArgs: (mode: string) => string[] };
     identify: (status: number | undefined, body: string) => string;
+    readDotEnv: (text: string) => Record<string, string>;
   };
   const launch = launchConfig({});
   if (launch.host !== "127.0.0.1" || launch.port !== 3030 || !launch.nextArgs("dev").includes("127.0.0.1")) throw new Error("默认必须只绑回环");
   if (launchConfig({ ATHENA_PORT: "3777" }).origin !== "http://127.0.0.1:3777") throw new Error("端口应可配置");
   if (launchConfig({ ATHENA_PORT: "80" }).port !== 3030 || launchConfig({ ATHENA_HOST: "x; y" }).host !== "127.0.0.1") throw new Error("不合规的启动配置要回到默认");
+  // .env 里的 ATHENA_PORT 也算数；只取两个启动键，别的键（包括密钥）不读
+  const dotEnv = readDotEnv('DATABASE_URL="file:./dev.db"\r\n# ATHENA_PORT=1111\r\nATHENA_PORT="3777"\r\nexport ATHENA_HOST=127.0.0.1\r\nZAI_API_KEY=secret\r\n');
+  if (dotEnv.ATHENA_PORT !== "3777" || dotEnv.ATHENA_HOST !== "127.0.0.1" || Object.keys(dotEnv).length !== 2) throw new Error(".env 只应读出两个启动键");
+  if (launchConfig(dotEnv).port !== 3777) throw new Error(".env 里的端口应生效");
+  // 轻量席：ATHENA_LIGHT_MODEL 指定的必须是 Ollama 里真有的 Qwen3，且不是未审查权重
+  const installed = ["qwen3:30b-a3b-instruct-2507-q4_K_M", "qwen3:4b-instruct-2507-q4_K_M", "qwen3:4b", "gemma2:9b", "qwen3-abliterated:8b"];
+  if (chooseLightModel(installed) !== "qwen3:30b-a3b-instruct-2507-q4_K_M") throw new Error("默认取名称最长的 Qwen3");
+  if (chooseLightModel(installed, "qwen3:4b-instruct-2507-q4_K_M") !== "qwen3:4b-instruct-2507-q4_K_M") throw new Error("ATHENA_LIGHT_MODEL 应生效");
+  for (const wrong of ["gemma2:9b", "qwen3-abliterated:8b", "qwen3:8b", "qwen3:4b-instruct"]) {
+    if (chooseLightModel(installed, wrong) !== "qwen3:30b-a3b-instruct-2507-q4_K_M") throw new Error(`ATHENA_LIGHT_MODEL=${wrong} 不应被采用`);
+  }
   if (identify(200, '{"killSwitch":false,"catalogSize":15}') !== "athena" || identify(200, "<html></html>") !== "other" || identify(undefined, "") !== "down") {
     throw new Error("要能认出端口上跑的是不是 Athena");
   }

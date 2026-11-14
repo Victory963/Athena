@@ -109,7 +109,8 @@ export function parseIntent(raw: string): DotIntent {
   }
 
   // 2. A one-word answer to a pending suggestion. Only the route knows whether one is pending.
-  if (/^(确认|确定|是的?|对的?|好的?|按这个(处理|来)|就这么办|落刀|confirm|yes|ok|okay|go ahead)[!！。.\s]*$/i.test(text)) {
+  // 確認 / 確定 / はい: the Japanese (and traditional) forms of the same answer.
+  if (/^(确认|确定|確認(します)?|確定|はい|是的?|对的?|好的?|按这个(处理|来)|就这么办|落刀|confirm|yes|ok|okay|go ahead)[!！。.\s]*$/i.test(text)) {
     return { kind: "confirm" };
   }
 
@@ -262,6 +263,15 @@ export function speakDeclined(): DotSpeech {
     mood: "idle",
     intent: "talk",
     text: "这一句模型没有接。进攻的步骤我不会讲；如果你是在说自己这边看到的现象，直接说看到了什么，我照样处理。",
+  };
+}
+
+/** The local seat was asked to read a line and did not answer in time. Usually it is still loading. Say so. */
+export function speakSeatWaking(): DotSpeech {
+  return {
+    mood: "idle",
+    intent: "talk",
+    text: "本机模型还在加载，这一句没来得及读。等几秒再说一次就好；规则认得的现象不受影响。",
   };
 }
 
