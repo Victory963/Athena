@@ -4,6 +4,8 @@ Athena is a personal defensive product. It lives on the owner's computer, takes 
 
 This document is the product thesis, the operating guide, the code map, and the rule for what "self-evolution" is allowed to change when AI is used to defend against AI-driven network attacks. It does not provide scans, exploits, payloads, phishing copy, or attack steps.
 
+> Note, 2026-11-14: this is the earlier product and architecture write-up. To install and run Athena, follow [GETTING-STARTED.en.md](GETTING-STARTED.en.md). For how it works now, the code map and the database, see [HANDBOOK.en.md](HANDBOOK.en.md) and [CODE-AND-DATA.en.md](CODE-AND-DATA.en.md). Sections 4 and 5 were not updated for the November 2026 changes.
+
 ## 1. What it is, and what it is not
 
 Athena is a defensive bot that runs locally, plus twenty-two defense modules that share one constitution. The conversation is at `/`. The ledger and module pages are at `/os`.
@@ -30,8 +32,8 @@ The cheaper an automated attack becomes, the more valuable a defense that cannot
 
 ```bash
 npm install
-npx prisma migrate dev --name init --skip-seed
-npx next dev -p 3030
+npm run setup
+npm run dev
 ```
 
 Desktop shell:

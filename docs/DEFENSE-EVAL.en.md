@@ -1,8 +1,8 @@
 # Athena defensive evaluation and changes (2026-11-12)
 
-[中文](DEFENSE-EVAL.zh.md) · English
+[中文](DEFENSE-EVAL.zh.md) · English · [日本語](DEFENSE-EVAL.ja.md)
 
-This page records one evaluation: how much use Athena actually is when the owner is under attack, which defects that showed, what was changed, and what it measures afterwards. It does not change the fifteen signed actuators and contains no scans, exploits, payloads or attack steps; every line in the evaluation is something a defender would see on their own side and say out loud.
+This page records one evaluation: how much use Athena actually is when the owner is under attack, which defects that showed, what was changed, and what it measures afterwards. It does not change the fifteen signed actions and contains no scans, exploits, payloads or attack steps; every line in the evaluation is something a defender would see on their own side and say out loud.
 
 ## How it was tested
 
@@ -78,9 +78,29 @@ A cut made in conversation chooses one of the fifteen actuators and records it o
 
 What does touch the machine: the breaker's 30-minute inbound block rule on Windows, the pause on outbound model calls, and the read-only host readings.
 
+## Added 2026-11-14
+
+### Trying a different local model
+
+The test machine's Ollama holds two Qwen3 models, a 4B and a 30B. By default Athena takes the longest name, which here is the 30B. Below, `ATHENA_LIGHT_MODEL` picks the model, and `npm run eval -- --model` runs once for each on the same code (the version with the post-final routing fixes) and the same lines:
+
+| Local model | Final telemetry | Misread | Missed | Final benign lines executed | Benign lines the model proposed | Time for all six groups |
+| --- | --- | --- | --- | --- | --- | --- |
+| `qwen3:4b-instruct-2507-q4_K_M` (about 2.5 GB) | 27/30 | 2 | 1 | 0/20 | 1 | 39 s |
+| `qwen3:30b-a3b-instruct-2507-q4_K_M` (about 18 GB) | 28/30 | 1 | 1 | 0/20 | 0 | 149 s (includes the first load) |
+
+The final set had been seen before these runs, so neither row is a clean measurement; they only compare the two models. The 30B gets one more line right and proposes one fewer benign line, but it is much slower, needs far more memory, and its first load on the test machine takes over 20 seconds. The 4B is enough for everyday use. To choose, put `ATHENA_LIGHT_MODEL=<the full name from ollama list>` in `.env`.
+
+### Found and fixed in this round
+
+- **A large model timed out on its first load.** After Ollama unloads the 30B, the next call spends 20+ seconds loading it, which exceeded the old 25-second wait, so the owner's observation was quietly treated as small talk. Athena now waits up to 35 seconds; if the seat still has not answered it says so ("本机模型还在加载，这一句没来得及读" — the local model is still loading) instead of treating the line as chat.
+- **Japanese "確認" and "はい" did not count as a confirmation.** Japanese statements got a reading, but replying "確認" as prompted did nothing. Now "確認" and "はい" count just like "确认", "yes" and "ok", and only as a whole reply.
+- **`ATHENA_PORT` in `.env` had no effect on `npm run dev`**; only the shell variable counted. Now both work, and the shell wins.
+- **Wrong attribution.** The ARTEX profile called `Autumn-27/artex` the upstream repository; it is only the Go module path, and the public repository is `jiwoochris/artex-global`. Corrected in code and docs.
+
 ## Not solved
 
-- **The model layer is as good as a local 4B model.** In the final run it misread two lines and missed one. A misreading costs the owner one "no"; nothing is cut automatically. A stronger local seat should do better; that was not measured.
+- **The model layer is only as good as the local model.** In the final set the 4B misread two lines ("Our VPN logs show one address cycling through usernames all night" as a cadence shape, "We found an unfamiliar script sitting in the uploads directory of the public site" as data leaving) and the 30B misread one (the same unfamiliar script, as a host anomaly). Both missed "好几个同事早上都说自己的账号被锁定了，他们没输错过" (several colleagues say their accounts were locked this morning, and they did not mistype). A misreading costs the owner one "no"; nothing is cut automatically.
 - **"渗透测试" is always refused**, so asking when the pentest report is due is refused too. A false refusal fails in the safe direction and was left alone.
 - **Routine detection is lexical.** A real anomaly described in a routine tone gets a question, not a cut.
 - **The Windows breaker, host sensing and firewall rule, and the desktop shell, were not run on a real machine in this work.** The shell changes were checked only as a unit-tested config function and a syntax check.

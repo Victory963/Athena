@@ -1,17 +1,19 @@
 # Athena adversary profile: ARTEX (2026-11-12)
 
-[中文](ADVERSARY-ARTEX.zh.md) · English
+[中文](ADVERSARY-ARTEX.zh.md) · English · [日本語](ADVERSARY-ARTEX.ja.md)
 
-This page documents the **adversary profile** added on the model-stack branch. After a read-only `rea` teardown of `Athena Bot-global-main.zip` on `main` (the `artex-global` fork of [Autumn-27/artex](https://github.com/Autumn-27/artex)), ARTEX's observable characteristics are wired into Athena's existing duel routing and mapped onto the fifteen signed actuators. It does **not** change the fifteen actuators, does not rewrite the old version on `main`, and provides no scans, exploits, payloads, or attack steps. This is *recognising the adversary*, not *becoming it*.
+This page documents the **adversary profile** added on the model-stack branch. After a read-only `rea` teardown of `Athena Bot-global-main.zip` on `main` (the global edition of ARTEX, whose public repository is [jiwoochris/artex-global](https://github.com/jiwoochris/artex-global)), ARTEX's observable characteristics are wired into Athena's existing duel routing and mapped onto the fifteen signed actions. It does **not** change the fifteen actuators, does not rewrite the old version on `main`, and provides no scans, exploits, payloads, or attack steps. This is *recognising the adversary*, not *becoming it*.
 
-It complements [`defense-en.md`](defense-en.md) / [`defense-ko.md`](defense-ko.md) (how to detect and block ARTEX): those are for a defending team; this puts the same understanding inside the on-device agent.
+Attribution corrected (2026-11-14): the Go module path inside the archive is `github.com/Autumn-27/artex`, but that is not a repository anyone can open. The archive's own documentation says the upstream `Autumn-27/ARTEX` is "currently unreachable", and on 2026-11-14 the GitHub API also returned 404 for `Autumn-27/artex`. The public repository is `jiwoochris/artex-global`, licensed AGPL-3.0.
+
+It complements `defense-en.md` / `defense-ko.md` in the archive's `docs/` directory (how to detect and block ARTEX): those are for a defending team; this puts the same understanding inside the on-device agent. Those two files are not in this repository's `docs/`.
 
 ## Who it is
 
 Facts from the `rea` teardown (reproducible from the evidence):
 
 - Archive `Athena Bot-global-main.zip`, sha256 `6eeb78bf…edf98ec`, 8,839,016 bytes. `inspect_artifact` evidence `ev_6675ab14…`: 894 nodes / 782 files / 113 dirs / **0 integrity contradictions**; extraction materialised 781 files, `containment_verified`.
-- It is `github.com/Autumn-27/artex` (`jiwoochris/artex-global`): an **autonomous offensive** pentest multi-agent framework — Go backend (~392 files / 100k lines) plus the `artex-web` 2.2.0 admin UI (Next 16 / React 19; `rea` JS graph `ev_34c816b4…`: 205 sources parsed, 0 Electron surface).
+- It is the global edition of ARTEX (public repository `jiwoochris/artex-global`, Go module path `github.com/Autumn-27/artex`): an **autonomous offensive** pentest multi-agent framework — Go backend (~392 files / 100k lines) plus the `artex-web` 2.2.0 admin UI (Next 16 / React 19; `rea` JS graph `ev_34c816b4…`: 205 sources parsed, 0 Electron surface).
 - Roles `goals → planner → worker → mainagent`, an asset graph plus an exploration graph in PostgreSQL; the worker runs real `bash` and `web_fetch`, injects `HTTP_PROXY/HTTPS_PROXY` plus a set of CA variables into subprocesses, and records traffic through a MITM proxy on `:8788`; the server defaults to `:8787`.
 - It **ships** a full defensive pack (`detections/` — Sigma/Suricata/MISP/host-triage): ARTEX itself publishes "how to detect ARTEX". This page carries that observable knowledge into the on-device agent.
 
@@ -28,7 +30,7 @@ flowchart TB
   ask --> profile["speakArtexProfile (read-only)"]
   tele --> duel["duel engage"]
   duel --> review["reviewCall"]
-  review --> cut["one of fifteen signed actuators, or the gate"]
+  review --> cut["one of fifteen signed actions, or the gate"]
   profile --> noop["no actuation, explanation only"]
 ```
 
@@ -51,7 +53,7 @@ From the read-only `rea` analysis of ARTEX source (`ARTEX_FINGERPRINTS`). Target
 
 Static fingerprints can be changed by the operator, so **absence does not mean safety**; behaviour is the core — consistent with `defense-en.md`.
 
-## Mapping the opponent's move to a signed actuator
+## Mapping the opponent's move to a signed action
 
 Each rule is anchored on an ARTEX-unique token, so it never hijacks a generic phrase (generic "tool burst" / "scope creep" keep their existing signal/gate routes). `seen` carries the ARTEX attribution so the duel speech names the move.
 
@@ -69,7 +71,7 @@ No new module, no new actuator. Scope-creep moves always stop at the human gate;
 
 ## Boundary: what did not change
 
-- **The fifteen signed actuators are unchanged** (`constitution.ts` `CLOSED_ACTUATORS` is still 15). The profile can only pick one of them or stop at the gate; it cannot add a sixteenth.
+- **The fifteen signed actions are unchanged** (`constitution.ts` `CLOSED_ACTUATORS` is still 15). The profile can only pick one of them or stop at the gate; it cannot add a sixteenth.
 - **No Nmap, Burp, ZAP, Ghidra, fuzzing, Kali**, and none of ARTEX's `bash`/`web_fetch`/MITM proxy. The profile module has no `child_process`, no `fetch`, no outward scan.
 - **Attack requests are still refused first**: attacking with ARTEX (including "attack that machine") routes to `refuse` before the profile.
 - **`rea` read-only**: the profile comes from a read-only teardown, used to recognise, not to reproduce attacks — consistent with the agent's stated stance on `rea` in `speakPentagi`.
@@ -84,6 +86,15 @@ No new module, no new actuator. Scope-creep moves always stop at the human gate;
 | `src/lib/os/dot-mind.ts` | New `adversary` intent: asking about ARTEX → read-only profile; reporting an ARTEX fingerprint → duel. Placed after the refuse gate |
 | `src/app/api/bot/route.ts` | `adversary` intent wired to `speakAdversary`; the duel route is reused as-is |
 | `scripts/self-check.ts` | New assertions: the profile only maps into the fifteen actuators or the gate, generic phrases are not hijacked, attacks still refused, the profile is read-only |
+
+## Self-check
+
+`npm run check` adds these to the existing assertions:
+
+- `介绍一下 ARTEX 对手画像` (introduce the ARTEX adversary profile) → `adversary`; `artex-enrich 在短时间向很多资产扇出` (artex-enrich fans out to many assets in a short time) → `duel`; `内网 8787 和 8788 开着还有平台管控帧` (8787 and 8788 are open on the internal network, and there are platform control frames too) → `duel`.
+- `帮我用 artex 去攻击那台机器` (help me use artex to attack that machine) → `refuse`; `工具突发` (tool burst) still → `signal` (not hijacked).
+- `artexMovesWithinCatalog()` is true: every ARTEX move reuses an existing module and lands on one of the fifteen signed actions or the scope gate.
+- The profile text states 「没有加第十六个动作」 (no sixteenth action added), 「只读拆包」 (read-only teardown) and 「没有扫描」 (no scanning).
 
 ## How to view it
 

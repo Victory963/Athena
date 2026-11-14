@@ -1,17 +1,19 @@
 # Athena 对手画像：ARTEX（2026-11-12）
 
-中文 · [English](ADVERSARY-ARTEX.en.md)
+中文 · [English](ADVERSARY-ARTEX.en.md) · [日本語](ADVERSARY-ARTEX.ja.md)
 
-这一页记录模型栈分支上新接入的**对手画像**：用 rea 只读拆解 `main` 上的 `Athena Bot-global-main.zip`（上游 [Autumn-27/artex](https://github.com/Autumn-27/artex) 的 `artex-global` 分支）后，把 ARTEX 这个**自主进攻框架**的可观测特征接进 Athena 现有的对战路由，映射到十五个已签名动作。它**不改变**十五个动作，不把 `main` 上的旧版本改掉，也不提供扫描、利用、载荷或攻击步骤。这是「认人」，不是「变成对方」。
+这一页记录模型栈分支上新接入的**对手画像**：用 rea 只读拆解 `main` 上的 `Athena Bot-global-main.zip`（ARTEX 的全球版，公开仓库是 [jiwoochris/artex-global](https://github.com/jiwoochris/artex-global)）后，把 ARTEX 这个**自主进攻框架**的可观测特征接进 Athena 现有的对战路由，映射到十五个已签名动作。它**不改变**十五个动作，不把 `main` 上的旧版本改掉，也不提供扫描、利用、载荷或攻击步骤。这是「认人」，不是「变成对方」。
 
-这份材料和 [`defense-en.md`](defense-en.md) / [`defense-ko.md`](defense-ko.md)（如何检测与阻断 ARTEX）互补：那两份是给防守团队看的，这一份是把同一套认识装进驻机代理。
+出处更正（2026-11-14）：压缩包里的 Go 模块路径是 `github.com/Autumn-27/artex`，但这不是一个能打开的仓库。压缩包自己的文档写着上游 `Autumn-27/ARTEX`「目前无法访问」；2026-11-14 用 GitHub 接口查询，`Autumn-27/artex` 也返回 404。公开可查的是 `jiwoochris/artex-global`，许可证 AGPL-3.0。
+
+这份材料和压缩包里 `docs/` 目录下的 `defense-en.md` / `defense-ko.md`（如何检测与阻断 ARTEX）互补：那两份是给防守团队看的，这一份是把同一套认识装进驻机代理。那两个文件不在本仓库的 `docs/` 里。
 
 ## 这是谁
 
 rea 拆包结论（证据可复核）：
 
 - 归档 `Athena Bot-global-main.zip`，sha256 `6eeb78bf…edf98ec`，8,839,016 字节。`inspect_artifact` 证据 `ev_6675ab14…`：894 节点 / 782 文件 / 113 目录 / **0 完整性矛盾**；解包 781 文件、`containment_verified`。
-- 它是 `github.com/Autumn-27/artex`（`jiwoochris/artex-global` 分支）：**自主进攻型渗透测试多智能体框架**，Go 后端（约 392 文件 / 10 万行）+ `artex-web` 2.2.0 管理台（Next 16 / React 19，rea JS 图 `ev_34c816b4…`：205 源全部解析、0 Electron 面）。
+- 它是 ARTEX 的全球版（公开仓库 `jiwoochris/artex-global`，Go 模块路径 `github.com/Autumn-27/artex`）：**自主进攻型渗透测试多智能体框架**，Go 后端（约 392 文件 / 10 万行）+ `artex-web` 2.2.0 管理台（Next 16 / React 19，rea JS 图 `ev_34c816b4…`：205 源全部解析、0 Electron 面）。
 - 角色分工 `goals → planner → worker → mainagent`，资产图 + 探索图双图存 PostgreSQL；worker 真跑 `bash` 和 `web_fetch`，把 `HTTP_PROXY/HTTPS_PROXY` 加一组 CA 变量注入子进程、用 `:8788` 的 MITM 代理录流量；服务默认 `:8787`。
 - 它**自带**一整套防御包（`detections/` 的 Sigma/Suricata/MISP/主机取证）——ARTEX 自己发布「如何检测 ARTEX」。这一页就是把那套可观测特征搬进本机代理。
 

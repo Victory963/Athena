@@ -30,38 +30,41 @@ Evolution here does not let the model add tools. The loop is: observe own teleme
 
 ここでの進化は、モデルが自分で道具を増やすことではありません。循環は、自陣の計測を見る、相手の政策形状を推定する、署名済み動作を一つ提案する、凍結したホールドアウトで評価する、昇格するか人に尋ねる、失敗したら戻す、です。適応度 = 攻撃側コスト − 事業損失 − 4 × 物理リスク。警報数では昇格しません。相手の分析は防御側の形状だけを読み、攻撃ペイロードは読まず、相手のネットワークにも入りません。
 
-## 怎么用
+## 怎么用 · Getting started · 使い方
 
 ```bash
 npm install
-npx prisma migrate dev --name init --skip-seed
-npx next dev -p 3030
+npm run setup
+npm run dev
 ```
 
-桌面窗口：
+打开 http://127.0.0.1:3030 。默认只绑 `127.0.0.1`。端口被占用时，在 `.env` 里写 `ATHENA_PORT=3777`（也可以在命令行设）。桌面窗口：`npm run bot`。每一步会看到什么、出错了怎么办，见面向初学者的 [GETTING-STARTED.zh.md](docs/GETTING-STARTED.zh.md)。
 
-```bash
-npm run bot
-```
+Open http://127.0.0.1:3030 . Athena binds to `127.0.0.1` only. If the port is taken, put `ATHENA_PORT=3777` in `.env` (or set it in the shell). Desktop window: `npm run bot`. What you will see at each step, and what to do when something fails, is in the beginner guide [GETTING-STARTED.en.md](docs/GETTING-STARTED.en.md).
 
-打开 http://127.0.0.1:3030 。左边可以新建 Bot。可选：查这台电脑、共享画面、演化防守、先聊聊。标题下面是本机断路读数。在输入框写对方这一手，Athena 按防守侧形状从十五个动作里选一个。失败登录、新计划任务、新启动项、新本地凭据会在本机切断，不等云端仪表盘。闲聊在设置了 `ZAI_API_KEY` 时走智谱 GLM-5.3。查电脑只读进程数、监听端口、内存占用和 C 盘剩余空间。共享画面和摄像头只有点了才开，画面不外传。进攻请求会被拒绝。密钥不要提交。
+http://127.0.0.1:3030 を開きます。待ち受けは `127.0.0.1` だけです。ポートが使われているときは `.env` に `ATHENA_PORT=3777` と書きます（シェルで設定しても構いません）。デスクトップ画面は `npm run bot` です。各手順で表示される内容と、うまくいかないときの対処は、初心者向けの [GETTING-STARTED.ja.md](docs/GETTING-STARTED.ja.md) にあります。
 
-2026-10-25 本机断路器、GLM-5.3、UI、功能、ER 图和目录树： [中文](docs/UPDATE-2026-10-25.zh.md) · [English](docs/UPDATE-2026-10-25.en.md) · [日本語](docs/UPDATE-2026-10-25.ja.md)
+在输入框写你这边看到的现象，Athena 把它归到一种防守侧的形状，从十五个已签名动作里选一个，记在演示账本上，不改动这台电脑。规则认不出的说法交给本机模型（Ollama）提一个读法，你回「确认」才落刀。断路器只读地读失败登录、新计划任务、新启动项和新凭据；命中时在账本上落刀，Windows 上还可能写一条 30 分钟后自动撤掉的入站阻断规则。闲聊走在岗的模型席位：本机 Ollama，或配了 `ZAI_API_KEY` 时的智谱 GLM-5.3。共享画面和摄像头只有点了才开，画面不外传。进攻请求会被拒绝。密钥只放 `.env`，不要提交。
 
-模型栈分支上的五席、车道和代码： [中文](docs/MODEL-STACK.zh.md) · [English](docs/MODEL-STACK.en.md) · [日本語](docs/MODEL-STACK.ja.md)
+Type what you see on your side. Athena maps it to a defender-side shape, picks one of the fifteen signed actions, and records it on the demo ledger without changing this computer. Lines the rules do not recognise go to a local model (Ollama) for a proposed reading, and nothing is cut until you reply 「确认」 (confirm). The breaker reads failed logons, new scheduled tasks, new startup items and new credentials, read-only; on a hit it cuts on the ledger, and on Windows it may also add an inbound block rule that removes itself after 30 minutes. Chat goes to whichever model seat is on duty: local Ollama, or Zhipu GLM-5.3 when `ZAI_API_KEY` is set. Screen sharing and the camera start only after a click, and frames never leave the page. Offensive requests are refused. Keep keys in `.env` and do not commit them.
 
-ARTEX 对手画像（rea 只读拆解，映射到十五个动作，边界不变）： [中文](docs/ADVERSARY-ARTEX.zh.md) · [English](docs/ADVERSARY-ARTEX.en.md)
+入力欄に自陣で見えたことを書くと、Athena はそれを防御側の形状に当てはめ、署名済み十五動作から一つを選んでデモ台帳に記録します。このコンピュータは変更しません。規則が認識できない言い方は本機モデル（Ollama）が読みを提案し、「确认」または「確認」と返すまで切断しません。ブレーカは失敗ログオン、新しいスケジュールタスク、新しいスタートアップ項目、新しい資格情報を読み取り専用で読みます。検出すると台帳上で切断し、Windows では 30 分後に自動で消える受信ブロック規則を書くことがあります。雑談は在席のモデル席が答えます。本機 Ollama、または `ZAI_API_KEY` を設定したときの智譜 GLM-5.3 です。画面共有とカメラはクリックしたときだけ開き、画面はページの外に出ません。攻撃の依頼は拒否します。鍵は `.env` だけに置き、コミットしません。
 
-防御实测与改动（遥测分诊、如实读数、接口守卫、Linux 本机读数；`npm run eval` 可复跑）： [中文](docs/DEFENSE-EVAL.zh.md) · [English](docs/DEFENSE-EVAL.en.md)
+## 文档 · Docs · ドキュメント
 
-默认只绑 `127.0.0.1:3030`。端口被占用时用 `ATHENA_PORT` 换一个，例如 `ATHENA_PORT=3777 npm run dev`。
+| 内容 · Topic · 内容 | 中文 | English | 日本語 |
+| --- | --- | --- | --- |
+| 部署和第一次使用（面向初学者）· Install and first use (for beginners) · 導入と初回操作（初心者向け） | [中文](docs/GETTING-STARTED.zh.md) | [English](docs/GETTING-STARTED.en.md) | [日本語](docs/GETTING-STARTED.ja.md) |
+| 运行原理、防御原理、运行时效果 · How it works, defense principles, runtime effects · 動作原理・防御原理・実行時の効果 | [中文](docs/HANDBOOK.zh.md) | [English](docs/HANDBOOK.en.md) | [日本語](docs/HANDBOOK.ja.md) |
+| 界面 · Interface · 画面 | [中文](docs/UI.zh.md) | [English](docs/UI.en.md) | [日本語](docs/UI.ja.md) |
+| 大模型、通信、断网时的分析、数据流 · Models, communication, offline analysis, data flow · モデル・通信・オフライン時の分析・データの流れ | [中文](docs/MODELS-AND-DATA-FLOW.zh.md) | [English](docs/MODELS-AND-DATA-FLOW.en.md) | [日本語](docs/MODELS-AND-DATA-FLOW.ja.md) |
+| 代码、数据库、ER 图、目录树 · Code, database, ER diagram, directory tree · コード・データベース・ER 図・ディレクトリツリー | [中文](docs/CODE-AND-DATA.zh.md) | [English](docs/CODE-AND-DATA.en.md) | [日本語](docs/CODE-AND-DATA.ja.md) |
+| 调研资料和开源资源 · Research materials and open-source resources · 調査資料とオープンソース資源 | [中文](docs/SOURCES.zh.md) | [English](docs/SOURCES.en.md) | [日本語](docs/SOURCES.ja.md) |
+| 防御实测与改动 · Defensive evaluation and changes · 防御の実測と変更 | [中文](docs/DEFENSE-EVAL.zh.md) | [English](docs/DEFENSE-EVAL.en.md) | [日本語](docs/DEFENSE-EVAL.ja.md) |
+| ARTEX 对手画像 · ARTEX adversary profile · ARTEX 相手プロファイル | [中文](docs/ADVERSARY-ARTEX.zh.md) | [English](docs/ADVERSARY-ARTEX.en.md) | [日本語](docs/ADVERSARY-ARTEX.ja.md) |
+| 五席模型栈（2026-10-25）· Five-seat model stack · 五席モデルスタック | [中文](docs/MODEL-STACK.zh.md) | [English](docs/MODEL-STACK.en.md) | [日本語](docs/MODEL-STACK.ja.md) |
+| 产品论点和较早的架构说明 · Product thesis and earlier architecture · 製品の論点と以前のアーキテクチャ説明 | [中文](docs/ARCHITECTURE.zh.md) | [English](docs/ARCHITECTURE.en.md) | [日本語](docs/ARCHITECTURE.ja.md) |
+| 变更记录 2026-10-25 · Change log · 変更記録 | [中文](docs/UPDATE-2026-10-25.zh.md) | [English](docs/UPDATE-2026-10-25.en.md) | [日本語](docs/UPDATE-2026-10-25.ja.md) |
+| 变更记录 2026-10-22 · Change log · 変更記録 | [中文](docs/UPDATE-2026-10-22.zh.md) | [English](docs/UPDATE-2026-10-22.en.md) | [日本語](docs/UPDATE-2026-10-22.ja.md) |
 
-2026-10-22 六层宪法与对话出招： [中文](docs/UPDATE-2026-10-22.zh.md) · [English](docs/UPDATE-2026-10-22.en.md) · [日本語](docs/UPDATE-2026-10-22.ja.md)
-
-Desktop window: `npm run bot`. Open http://127.0.0.1:3030 . The left rail can create a bot. Choices: check this PC, share the screen, evolve a defense, or just talk. The line under the title is the local breaker. Type the opponent's move and Athena picks one of the fifteen signed actions. Failed logons, new tasks, new startup items, and new local credentials can cut on this computer. Chat uses GLM-5.3 when `ZAI_API_KEY` is set. A PC check reads process count, listening ports, memory use, and free space on C:. Screen share and the camera start only after a click. Offensive requests are refused. Do not commit the key.
-
-デスクトップは `npm run bot`。http://127.0.0.1:3030 を開きます。左で Bot を新規作成できます。題名の下は本機ブレーカです。入力欄に相手の一手を書くと、十五動作の一つを選びます。失敗ログオン、新しいタスク、新しいスタートアップ、新しいローカル資格情報はこの機械で切断できます。`ZAI_API_KEY` があるとき、雑談は GLM-5.3 です。PC 検査はプロセス数、待受ポート、メモリ、C: の空きだけです。画面共有とカメラはクリック後だけ開きます。攻撃の依頼は拒否します。鍵はコミットしません。
-
-详细架构、二十二个模块、十五个动作、代码地图和边界： [中文](docs/ARCHITECTURE.zh.md) · [English](docs/ARCHITECTURE.en.md) · [日本語](docs/ARCHITECTURE.ja.md)
-
-`npm run check` 会核对模块数、封闭清单和拒绝进攻请求。
+`npm run check` 核对边界（模块数、封闭清单、拒绝进攻请求等），`npm run eval` 复跑防御评测。 · `npm run check` verifies the boundary (module count, the closed list, refusals and more); `npm run eval` re-runs the defensive evaluation. · `npm run check` は境界（モジュール数、閉じた一覧、攻撃依頼の拒否など）を確認し、`npm run eval` は防御評価を再実行します。

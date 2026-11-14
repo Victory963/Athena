@@ -1,0 +1,368 @@
+# Athena 的代码和数据库（2026-11-14）
+
+中文 · [English](CODE-AND-DATA.en.md) · [日本語](CODE-AND-DATA.ja.md)
+
+这一页是给要读代码、改代码的人看的：用了什么技术、文件怎么摆、每个文件管什么、一次请求走过哪些函数、数据库里有什么、有哪些接口和配置。运行原理见 [HANDBOOK.zh.md](HANDBOOK.zh.md)。
+
+## 1. 技术栈
+
+| 部分 | 用的东西 | 做什么 |
+| --- | --- | --- |
+| 界面和服务 | Next.js 15（App Router）、React 19、TypeScript | 一个进程同时提供页面和接口 |
+| 数据库 | Prisma 6 + SQLite | 一个本机文件 `prisma/dev.db`，没有数据库服务器 |
+| 桌面壳 | Electron 44 | 可选。把对话界面装进一个窗口 |
+| 样式 | 对话界面用内联在 `dot-css.ts` 里的 CSS；控制台用 Tailwind 3 | — |
+| 注入分类器 | `@huggingface/transformers` 加 `onnxruntime-node` | 在 CPU 上跑一个文本分类模型 |
+| 脚本 | `tsx` | 直接运行 TypeScript 写的自检和评测 |
+| 大模型 | 本机 Ollama，或你填了密钥的托管接口 | 可选。不装也能运行 |
+
+代码大约 10,500 行（不含文档），其中 TypeScript 约 9,600 行。
+
+## 2. 目录树
+
+```text
+Athena/
+├── README.md
+├── package.json                  脚本和依赖
+├── package-lock.json             锁定的依赖版本
+├── .env.example                  配置样例，复制成 .env
+├── next.config.ts                Next.js 配置
+├── tsconfig.json                 TypeScript 配置，@/ 指向 src/
+├── tailwind.config.ts            控制台用的 Tailwind 配置
+├── postcss.config.js
+├── docs/                         文档，中文、英文、日文
+├── electron/
+│   ├── main.cjs                  桌面窗口：确认端口上是 Athena，再打开窗口
+│   ├── preload.cjs               只暴露三个方法：收起、列出画面、选定画面
+│   └── launch-config.cjs         监听地址和端口的唯一出处（命令行优先，其次 .env）
+├── prisma/
+│   ├── schema.prisma             八张表的定义
+│   ├── seed.ts                   装入演示数据
+│   └── migrations/               建表的 SQL
+├── scripts/
+│   ├── setup.cjs                 npm run setup：建 .env、建库、装演示数据
+│   ├── serve.cjs                 npm run dev / start：按配置启动服务
+│   ├── self-check.ts             npm run check：自检
+│   ├── defense-eval.ts           npm run eval：防御评测
+│   ├── defense-eval-set.ts       评测用的句子
+│   ├── warm-guard.ts             手动强制校准一次注入分类器
+│   └── install-glm-5.2.py        手动下载 GLM-5.2 权重（约 217 GB，Athena 不会自己跑）
+└── src/
+    ├── middleware.ts             每个请求先过这里：请求守卫
+    ├── app/
+    │   ├── page.tsx              首页：对话界面
+    │   ├── layout.tsx            全站外壳
+    │   ├── globals.css
+    │   ├── actions.ts            控制台按钮背后的 server action
+    │   ├── (console)/            控制台页面
+    │   │   ├── layout.tsx        左栏、顶栏、杀开关按钮
+    │   │   ├── os/               控制面
+    │   │   ├── modules/[slug]/   单个模块
+    │   │   ├── audit/            审计账本
+    │   │   ├── overview/  architecture/  swot/  roadmap/
+    │   ├── lp/[lang]/            三种语言的介绍页
+    │   └── api/
+    │       ├── bot/route.ts      对话的入口，最重要的一个文件
+    │       ├── status/           只读：系统状态
+    │       ├── audit/export/     只读：导出审计
+    │       ├── kill/             按下或松开杀开关
+    │       ├── governance/       批准或驳回治理提案
+    │       ├── modules/[slug]/run/  跑一个模块
+    │       ├── signals/          只分类一种演示形状
+    │       └── tick/             推进一个节拍
+    ├── components/
+    │   ├── bot/
+    │   │   ├── AthenaDot.tsx     对话界面的全部交互
+    │   │   ├── dot-css.ts        对话界面的样式
+    │   │   └── frame-look.ts     画面的本机粗判
+    │   ├── Pipeline.tsx          模块页的五步流水
+    │   ├── DomainPanel.tsx       模块页的演示领域状态
+    │   ├── SignalLab.tsx         架构页的三个形状按钮
+    │   └── Ticker.tsx            连续节拍按钮
+    └── lib/
+        ├── prisma.ts             Prisma 客户端单例
+        ├── seed.ts               请求进来时确保演示数据已装入
+        ├── lp.ts                 介绍页的三语文案
+        └── os/                   防守逻辑，见下一节
+```
+
+不进仓库的本机文件：`.env`、`prisma/dev.db`、`.cache/`、`node_modules/`、`.next/`。
+
+## 3. 代码地图：`src/lib/os/`
+
+防守逻辑全部在这个目录里，二十个文件。
+
+| 文件 | 行数 | 职责 | 主要导出 |
+| --- | --- | --- | --- |
+| `constitution.ts` | 306 | 宪法：十五个动作、二十个禁止项、动作效果、适应度、政策形状、六层法律 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
+| `catalog.ts` | 505 | 二十二个模块和七个演示租户的定义 | `MODULES`、`TENANTS`、`moduleBySlug` |
+| `engine.ts` | 751 | 执行引擎：观察、推断、提案、评估、晋升或闸门、回滚、节拍、杀开关、治理 | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
+| `dot-mind.ts` | 418 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 435 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`TRIAGE_SYSTEM` |
+| `adversary-artex.ts` | 208 | ARTEX 对手画像：只读指纹和对应的一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
+| `upgrade.ts` | 139 | 把一句话变成一手；软件信任根；补丁闸门；合成自我博弈 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
+| `model-stack.ts` | 347 | 五席模型栈：谁在岗、选哪一席、怎么问 | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
+| `glm-resident.ts` | 235 | 智谱 GLM 通道；本机 GLM 服务的身份确认；GLM-5.2 权重登记 | `askGlm`、`glmStatus`、`localGlmReady` |
+| `prompt-rules.ts` | 48 | 各席共用的约束；模型回答的校验 | `SEAT_RULES`、`vetReply` |
+| `local-breaker.ts` | 676 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `host-sense.ts` | 197 | 主机探测：进程数、监听端口、内存、磁盘 | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
+| `guard-roster.ts` | 130 | 注入守卫的封闭名单、本机词表、冻结留出集、在岗记录 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
+| `guard-rank.ts` | 191 | 加载分类器、按留出集排名、把 Hub 上的新分类器变成提案 | `activeGuardLabel`、`rankGuards` |
+| `request-guard.ts` | 70 | 自身接口的守卫判定，纯函数 | `guardRequest` |
+| `owner-audit.ts` | 73 | 用 Semgrep 只读审计本仓库 | `auditOwnerRepo` |
+| `signals.ts` | 62 | 三种演示形状的分类 | `classifySignal` |
+| `seed-all.ts` | 112 | 装入演示数据，只装一次 | `seedAll` |
+| `dot-ideas.ts` | 181 | 「第一性原理」和「创意」两段话术的内容 | `PRINCIPLES`、`DOT_IDEAS` |
+| `market.ts` | 134 | SWOT 和介绍页引用的厂商链接 | `VENDORS` |
+
+依赖方向是单向的：`constitution` 不依赖任何别的文件；`catalog` 只依赖它；`triage`、`adversary-artex` 再往上；`dot-mind` 和 `engine` 在更上面；`route.ts` 把它们接到一起。
+
+## 4. 一次请求走过哪些函数
+
+**报一条规则认得的遥测**：
+
+```text
+POST /api/bot
+  middleware → guardRequest                       是不是本机自己的页面
+  route.POST → parseIntent                        dot-mind.ts
+      isOffenseRequest                            拒绝闸
+      readOpponentMove                            upgrade.ts
+          readArtexMove / matchSymptom            adversary-artex.ts / triage.ts
+  engage(move)                                    route.ts
+      releaseBusinessBudget                       业务预算顶满时退回一格
+      reviewCall(actuator)                        constitution.ts
+      prisma.sensorReading.create                 记一条己方读数
+      executeLoop                                 engine.ts
+          inferPolicy → decide → evaluateDecision
+          applyDomain → antibody / systemState / moduleState
+  prisma.auditEvent.create                        记这句话
+```
+
+**报一条规则认不出的陈述**：
+
+```text
+route.POST → parseIntent 得到 talk
+  activeGuardLabel                                注入判定
+  matchSymptom                                    规则命中但像例行 → 询问
+  worthAsking → askLocalSeatDetailed(TRIAGE_SYSTEM)  只问本机席位，最多等 35 秒
+  readSuggestion                                  标签在清单内、依据是原话
+  pendingMove = …；speakSuggestion                 等「确认」
+  等不到（模型还在加载） → speakSeatWaking          如实说，不当成闲聊
+下一句「确认」 → engage(pendingMove.move)
+```
+
+**闲聊**：`readingsDigest` → `askDefender` → `vetReply` → 显示，或换成 `groundedStatus`。
+
+**断路器轮询**（页面每 20 秒一次）：
+
+```text
+POST /api/bot {watch: true}
+  readLocalBreaker → noteBaseline → expireBreakerRules
+  decideBreaker                                   四种信号里取一个
+  claimBreaker                                    同一件事在静默期内不重复
+  rememberBreaker → holdOutbound(10 分钟) → blockPublicSource
+  engage(…, 不退预算)
+```
+
+**一个节拍**：`tickSim` → 写一条合成读数 → 轮到的模块 `executeLoop` → 每四拍加一条治理提案。
+
+## 5. 数据库
+
+SQLite，一个文件，八张表。定义在 `prisma/schema.prisma`。
+
+```mermaid
+erDiagram
+  Tenant ||--o{ ModuleState : "tenantId"
+  Tenant ||--o{ SensorReading : "tenantId"
+  ModuleState ||..o{ Antibody : "moduleSlug，没有外键"
+  ModuleState ||..o{ HoldoutCase : "moduleSlug，没有外键"
+  ModuleState ||..o{ AuditEvent : "moduleSlug，没有外键"
+
+  SystemState {
+    int id PK "永远是 1"
+    boolean killSwitch
+    float fitness
+    float attackerCost
+    float businessLoss
+    float physicalRisk
+    float businessBudget
+    float physicalBudget
+    float falsePositiveBudget
+    int tick
+    int catalogSize "永远是 15"
+    datetime updatedAt
+  }
+  Tenant {
+    string id PK
+    string name
+    string kind
+    string narrative
+  }
+  ModuleState {
+    string id PK "模块的 slug"
+    string name
+    string domain
+    string osRole "kernel 或 product"
+    string tenantId FK
+    string phase
+    string status
+    string gateReason
+    string canAuto "JSON"
+    string mustAsk "JSON"
+    string observation "JSON"
+    string inference "JSON"
+    string proposal "JSON"
+    string evaluation "JSON"
+    string domainState "JSON"
+    string previousDomain "JSON"
+    datetime updatedAt
+  }
+  SensorReading {
+    string id PK
+    string tenantId FK
+    string kind
+    string summary
+    string metrics "JSON"
+    datetime createdAt
+  }
+  HoldoutCase {
+    string id PK
+    string moduleSlug
+    string label
+    string desired
+    string behavior "JSON"
+    boolean frozen
+  }
+  Antibody {
+    string id PK
+    string moduleSlug
+    int version
+    string actuator
+    string params "JSON"
+    float fitness
+    boolean active
+    datetime createdAt
+  }
+  AuditEvent {
+    string id PK
+    datetime at
+    string actor
+    string moduleSlug
+    string action
+    string detail
+  }
+  GovernanceProposal {
+    string id PK
+    string kind
+    string title
+    string detail
+    string status
+    boolean merged "永远是 false"
+    datetime createdAt
+  }
+```
+
+真正的外键只有两条：`ModuleState.tenantId` 和 `SensorReading.tenantId` 指向 `Tenant`。抗体、留出集、审计用 `moduleSlug` 这个字符串对应模块，数据库不强制。`SystemState` 和 `GovernanceProposal` 是独立的表。
+
+| 表 | 存什么 | 初始行数 | 谁写 |
+| --- | --- | --- | --- |
+| `SystemState` | 全局状态：杀开关、适应度的三个分量、三个预算、节拍、清单长度 | 1 | 引擎晋升时改适应度；节拍改 `tick`；`setKill` 改杀开关 |
+| `Tenant` | 七个演示租户 | 7 | 只在装入时写 |
+| `ModuleState` | 二十二个模块各自的状态、最近一轮的五步记录、演示领域状态和上一版 | 22 | 引擎每跑一轮都写；回滚和人工闸门也写 |
+| `SensorReading` | 己方读数。`metrics` 是九个数：间隔方差、每小时账号数、泄漏字段命中、重复度、停顿分钟、委托方健康、设定值偏移、每分钟工具调用、范围扩张次数 | 7 | 每个节拍一条；对话里每落一刀一条 |
+| `HoldoutCase` | 冻结留出集，每个模块两条 | 44 | 只在装入时写 |
+| `Antibody` | 晋升过的动作，每个模块一串版本，只有一版生效 | 0 | 引擎晋升时写；回滚时停用 |
+| `AuditEvent` | 审计账本 | 1 | 所有路径都写 |
+| `GovernanceProposal` | 治理提案。`merged` 从来不会变成真 | 2 | 装入、范围扩张、每四个节拍、发现新分类器时写；人批准或驳回时改 `status` |
+
+审计里常见的 `action`：
+
+| `actor` | `action` | 什么时候 |
+| --- | --- | --- |
+| `athena-dot` | `utterance` | 你说了一句非闲聊、非拒绝的话 |
+| `athena-dot` 或 `ticker` | `observe`、`infer` | 引擎读了读数、推断了政策形状 |
+| `engine` | `propose`、`eval`、`promote`、`gated`、`rejected`、`governance` | 引擎的后几步 |
+| `athena-dot` | `suggest` | 本机模型提了一个读法 |
+| `human` | `confirm` | 你确认了一个读法 |
+| `athena-dot` | `local_breaker` | 断路器命中 |
+| `athena-dot` | `host_sense`、`host_denied` | 看了或没被允许看本机 |
+| `athena-dot` | `rank` | 注入守卫校准 |
+| `human` | `kill_on`、`kill_off`、`gate_approve`、`gate_reject`、`gate_held`、`rollback`、`approved_by_human`、`rejected`、`seed` | 人在界面上做的事 |
+| `kill-switch` | `refused`、`tick_refused`、`rollback_refused`、`gate_refused` | 杀开关挡住的事 |
+
+## 6. HTTP 接口
+
+所有接口只在回环地址上，先过请求守卫。
+
+| 方法和路径 | 请求体 | 返回 | 有没有副作用 |
+| --- | --- | --- | --- |
+| `GET /api/bot` | — | 开场白、`state`、在岗的注入守卫、GLM 状态 | 无 |
+| `POST /api/bot` | `{message, consent?, quiet?}` | `{text, mood, intent, state}`，可能带 `ideas` | 取决于这句话，见手册第 5 节 |
+| `POST /api/bot` | `{watch: true}` | `{watch: {log, failed, tasks, starts, users, tasksOk, startsOk, usersOk, held}, stack: {headline, blocked}, text}` | 读本机；断路器命中时落一刀 |
+| `GET /api/status` | — | 杀开关、适应度、节拍、清单长度、模块状态、提案 | 无 |
+| `GET /api/audit/export` | — | 最多 500 条审计，从旧到新，带一段「这是演示账本」的声明 | 无 |
+| `POST /api/kill` | `{on: true 或 false}` | `{killSwitch, catalogSize}` | 按下或松开杀开关 |
+| `POST /api/governance` | `{id, verdict}`，`verdict` 是 `approved_by_human`，其他值都算驳回 | `{status, merged, catalogSize}` | 改提案状态；不合并 |
+| `POST /api/modules/<slug>/run` | — | `{status, domainState, gateReason}` | 跑那个模块一轮 |
+| `POST /api/signals` | `{shape}`，取 `cadence`、`tool_burst`、`scope_creep` | 这种形状会被分到哪个政策、哪个动作 | 无，只分类 |
+| `POST /api/tick` | — | `{refused, tick, slug, status}` | 推进一个节拍 |
+
+`state` 的形状：`{killSwitch, fitness, tick, catalogSize, pending}`。`mood` 取 `idle`、`watching`、`thinking`、`gated`、`kill`。
+
+## 7. 配置
+
+全部写在 `.env`，都可以不填（除了数据库路径）。
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `DATABASE_URL` | `file:./dev.db` | SQLite 文件的位置，相对于 `prisma/` |
+| `ATHENA_PORT` | `3030` | 监听端口，1024 到 65535。写在 `.env` 或命令行都可以，命令行优先 |
+| `ATHENA_HOST` | `127.0.0.1` | 绑定地址。改成别的等于把没有登录的接口放到网络上。同样可写在 `.env` |
+| `ATHENA_ALLOWED_HOSTS` | 空 | 请求守卫额外接受的 `主机名:端口`，逗号分隔 |
+| `ZAI_API_KEY`（或 `ZHIPU_API_KEY`、`GLM_API_KEY`） | 空 | 接通智谱 GLM-5.3 |
+| `GLM_LOCAL_URL` | `http://127.0.0.1:8080` | 本机 GLM 服务；只有它真的列出 GLM 模型才会用 |
+| `DEEPSEEK_API_KEY` | 空 | 接通 DeepSeek 官方接口 |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek 接口用的模型名 |
+| `HF_TOKEN`（或 `HUGGING_FACE_HUB_TOKEN`） | 空 | 让 DeepSeek 席位走 Hugging Face Router |
+| `ATHENA_LIGHT_MODEL` | 空 | 本机有多个 Qwen3 时，指定轻量席用哪一个。写 `ollama list` 里显示的完整名字；不在列表里、名字不含 qwen3、或是未审查权重的，一律不采用 |
+| `NEXT_TELEMETRY_DISABLED` | 启动脚本设成 `1` | Next.js 的匿名使用统计 |
+
+## 8. 命令
+
+| 命令 | 做什么 |
+| --- | --- |
+| `npm install` | 装依赖，并生成 Prisma 客户端 |
+| `npm run setup` | 第一次用：建 `.env`、建数据库、装演示数据。可以重复跑 |
+| `npm run dev` | 启动服务（开发模式），默认 `http://127.0.0.1:3030` |
+| `npm run build` 然后 `npm start` | 构建后以生产模式启动 |
+| `npm run bot` | 打开桌面窗口 |
+| `npm run check` | 自检 |
+| `npm run eval` | 防御评测，只跑规则 |
+| `npm run eval -- --model` | 防御评测，加上本机模型的读法 |
+| `npm run db:seed` | 只装演示数据 |
+| `npx tsx scripts/warm-guard.ts` | 强制校准一次注入分类器并打印成绩 |
+
+## 9. 自检和评测
+
+**自检**（`scripts/self-check.ts`）是确定性的，不需要网络和模型。它检查的是边界有没有被破坏，例如：
+
+- 模块是二十二个，执行器清单是十五个，禁止项齐全；
+- 进攻说法、进攻工具、模糊测试、主动探针都被拒绝；
+- 主人说自己被打不会被拒绝；
+- 认得的遥测落到正确的模块；闲聊、提问、例行操作不触发执行；
+- 问杀开关的状态不会把它按下；问现状得到读数；
+- 模型的读法：清单外的标签、编造的依据都被丢弃；
+- 凭空的「没事」被校验拦下；读数脚手架不出现在回答里；
+- 请求守卫对每一类请求的放行和拒绝；
+- Linux 读数的解析器（用样例文本测，不靠真实事件）；
+- 启动配置默认只绑回环。
+
+**评测**（`scripts/defense-eval.ts`）回答的是「好不好用」：把一批防守方会说的句子走一遍同样的判定，但不执行任何动作。句子、分组和测法见 [DEFENSE-EVAL.zh.md](DEFENSE-EVAL.zh.md)。
+
+改代码之后至少跑这三样：
+
+```bash
+npx tsc --noEmit     # 类型检查
+npm run check        # 自检
+npm run build        # 生产构建
+```

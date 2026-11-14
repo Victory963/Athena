@@ -4,6 +4,8 @@ Athena 是一个个人 AI 防守产品。它住在机主的电脑上，用一句
 
 本文说明产品论点、怎么用、代码放在哪里、架构怎么分、以及「用 AI 防守被 AI 驱动的网络攻击」时，自主进化到底允许进化什么。本文不提供扫描、利用、载荷、钓鱼文案或攻击步骤。
 
+> 2026-11-14 注：本文是较早的产品和架构说明。安装和运行以 [GETTING-STARTED.zh.md](GETTING-STARTED.zh.md) 为准；现在的运行原理、代码地图和数据库见 [HANDBOOK.zh.md](HANDBOOK.zh.md) 和 [CODE-AND-DATA.zh.md](CODE-AND-DATA.zh.md)。第 4、5 节没有随 2026 年 11 月的改动更新。
+
 ## 1. 现在它是什么，不是什么
 
 Athena 是可以在本机跑起来的防守 Bot 和一套共享同一宪法的二十二个防守模块。对话在 `/`，控制面在 `/os`。
@@ -30,8 +32,8 @@ Athena 占的是另一端：
 
 ```bash
 npm install
-npx prisma migrate dev --name init --skip-seed
-npx next dev -p 3030
+npm run setup
+npm run dev
 ```
 
 桌面壳：

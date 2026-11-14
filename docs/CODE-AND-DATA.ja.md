@@ -1,0 +1,368 @@
+# Athena のコードとデータベース（2026-11-14）
+
+[中文](CODE-AND-DATA.zh.md) · [English](CODE-AND-DATA.en.md) · 日本語
+
+このページは、コードを読む人、コードを変える人のためのものです。使っている技術、ファイルの並べ方、各ファイルの担当、一回のリクエストが通る関数、データベースの中身、API と設定を説明します。動作の仕組みは [HANDBOOK.ja.md](HANDBOOK.ja.md) を見てください。
+
+## 1. 技術スタック
+
+| 部分 | 使っているもの | 何をするか |
+| --- | --- | --- |
+| 画面とサービス | Next.js 15（App Router）、React 19、TypeScript | 一つのプロセスがページと API の両方を提供する |
+| データベース | Prisma 6 + SQLite | 本機のファイル `prisma/dev.db` 一つ。データベースサーバはない |
+| デスクトップシェル | Electron 44 | 任意。会話画面を一つのウィンドウに入れる |
+| スタイル | 会話画面は `dot-css.ts` にインラインで書いた CSS。コンソールは Tailwind 3 | — |
+| インジェクション分類器 | `@huggingface/transformers` と `onnxruntime-node` | CPU 上でテキスト分類モデルを一つ動かす |
+| スクリプト | `tsx` | TypeScript で書いた自己検査と評価を直接実行する |
+| 大規模モデル | 本機の Ollama、または鍵を設定したホスト型 API | 任意。入れなくても動く |
+
+コードは約 10,500 行（文書を除く）で、そのうち TypeScript が約 9,600 行です。
+
+## 2. ディレクトリツリー
+
+```text
+Athena/
+├── README.md
+├── package.json                  スクリプトと依存関係
+├── package-lock.json             固定した依存関係のバージョン
+├── .env.example                  設定の見本。.env にコピーして使う
+├── next.config.ts                Next.js の設定
+├── tsconfig.json                 TypeScript の設定。@/ は src/ を指す
+├── tailwind.config.ts            コンソール用の Tailwind 設定
+├── postcss.config.js
+├── docs/                         文書。中国語、英語、日本語
+├── electron/
+│   ├── main.cjs                  デスクトップのウィンドウ: ポートにいるのが Athena か確かめてからウィンドウを開く
+│   ├── preload.cjs               公開するのは三つのメソッドだけ: しまう、画面の一覧、画面の選択
+│   └── launch-config.cjs         待ち受けアドレスとポートの唯一の出どころ（コマンドラインが優先、次に .env）
+├── prisma/
+│   ├── schema.prisma             八つのテーブルの定義
+│   ├── seed.ts                   デモデータを入れる
+│   └── migrations/               テーブルを作る SQL
+├── scripts/
+│   ├── setup.cjs                 npm run setup: .env を作り、データベースを作り、デモデータを入れる
+│   ├── serve.cjs                 npm run dev / start: 設定どおりにサービスを起動する
+│   ├── self-check.ts             npm run check: 自己検査
+│   ├── defense-eval.ts           npm run eval: 防御評価
+│   ├── defense-eval-set.ts       評価に使う文
+│   ├── warm-guard.ts             インジェクション分類器を手動で一回、強制的に較正する
+│   └── install-glm-5.2.py        GLM-5.2 のウェイトを手動でダウンロードする（約 217 GB。Athena が自分で実行することはない）
+└── src/
+    ├── middleware.ts             どのリクエストもまずここを通る: リクエストガード
+    ├── app/
+    │   ├── page.tsx              トップページ: 会話画面
+    │   ├── layout.tsx            サイト全体の外枠
+    │   ├── globals.css
+    │   ├── actions.ts            コンソールのボタンの裏にある server action
+    │   ├── (console)/            コンソールのページ
+    │   │   ├── layout.tsx        左の列、上部バー、キルスイッチのボタン
+    │   │   ├── os/               制御面
+    │   │   ├── modules/[slug]/   モジュール一つ
+    │   │   ├── audit/            監査台帳
+    │   │   ├── overview/  architecture/  swot/  roadmap/
+    │   ├── lp/[lang]/            三つの言語の紹介ページ
+    │   └── api/
+    │       ├── bot/route.ts      会話の入口。いちばん大事なファイル
+    │       ├── status/           読み取り専用: システムの状態
+    │       ├── audit/export/     読み取り専用: 監査の書き出し
+    │       ├── kill/             キルスイッチを押す、または離す
+    │       ├── governance/       ガバナンス提案を承認または却下する
+    │       ├── modules/[slug]/run/  モジュールを一つ走らせる
+    │       ├── signals/          デモの形状を一つ分類するだけ
+    │       └── tick/             ティックを一つ進める
+    ├── components/
+    │   ├── bot/
+    │   │   ├── AthenaDot.tsx     会話画面のすべての操作
+    │   │   ├── dot-css.ts        会話画面のスタイル
+    │   │   └── frame-look.ts     画面を本機で大まかに判定する
+    │   ├── Pipeline.tsx          モジュールページの五段階のパイプライン
+    │   ├── DomainPanel.tsx       モジュールページのデモ領域の状態
+    │   ├── SignalLab.tsx         アーキテクチャページの三つの形状ボタン
+    │   └── Ticker.tsx            連続ティックのボタン
+    └── lib/
+        ├── prisma.ts             Prisma クライアントのシングルトン
+        ├── seed.ts               リクエストが来たとき、デモデータが入っていることを確かめる
+        ├── lp.ts                 紹介ページの三言語の文面
+        └── os/                   防御ロジック。次の節を参照
+```
+
+リポジトリに入れない本機のファイル: `.env`、`prisma/dev.db`、`.cache/`、`node_modules/`、`.next/`。
+
+## 3. コード地図: `src/lib/os/`
+
+防御ロジックはすべてこのディレクトリにあり、ファイルは二十個です。
+
+| ファイル | 行数 | 役割 | 主なエクスポート |
+| --- | --- | --- | --- |
+| `constitution.ts` | 306 | 憲法: 十五の動作、二十の禁止項目、動作の効果、適応度、政策形状、六層の法 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
+| `catalog.ts` | 505 | 二十二のモジュールと七つのデモテナントの定義 | `MODULES`、`TENANTS`、`moduleBySlug` |
+| `engine.ts` | 751 | 実行エンジン: 観察、推論、提案、評価、昇格またはゲート、ロールバック、ティック、キルスイッチ、ガバナンス | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
+| `dot-mind.ts` | 418 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 435 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`TRIAGE_SYSTEM` |
+| `adversary-artex.ts` | 208 | ARTEX の相手プロファイル: 読み取り専用のフィンガープリントと、それに対応する一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
+| `upgrade.ts` | 139 | 一文を一手に変える。ソフトウェアの信頼の基点。パッチのゲート。合成の自己対戦 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
+| `model-stack.ts` | 347 | 五席のモデルスタック: 誰が在席しているか、どの席を選ぶか、どう聞くか | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
+| `glm-resident.ts` | 235 | 智譜 GLM の経路。本機 GLM サービスの身元確認。GLM-5.2 のウェイトの登録 | `askGlm`、`glmStatus`、`localGlmReady` |
+| `prompt-rules.ts` | 48 | 各席に共通の制約。モデルの返答の検証 | `SEAT_RULES`、`vetReply` |
+| `local-breaker.ts` | 676 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `host-sense.ts` | 197 | ホストの検知: プロセス数、待ち受けポート、メモリ、ディスク | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
+| `guard-roster.ts` | 130 | インジェクション・ガードの閉じた名簿、本機の語彙表、凍結したホールドアウト、在席の記録 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
+| `guard-rank.ts` | 191 | 分類器の読み込み、ホールドアウトによる順位付け、Hub 上の新しい分類器を提案にすること | `activeGuardLabel`、`rankGuards` |
+| `request-guard.ts` | 70 | 自分の API のガード判定。純粋関数 | `guardRequest` |
+| `owner-audit.ts` | 73 | Semgrep でこのリポジトリを読み取り専用で監査する | `auditOwnerRepo` |
+| `signals.ts` | 62 | 三つのデモ形状の分類 | `classifySignal` |
+| `seed-all.ts` | 112 | デモデータを入れる。入れるのは一度だけ | `seedAll` |
+| `dot-ideas.ts` | 181 | 「第一性原理」（第一原理）と「创意」（アイデア）の二つの定型文の中身 | `PRINCIPLES`、`DOT_IDEAS` |
+| `market.ts` | 134 | SWOT と紹介ページが引用するベンダーへのリンク | `VENDORS` |
+
+依存の向きは一方向です。`constitution` はほかのどのファイルにも依存しません。`catalog` はそれだけに依存します。`triage`、`adversary-artex` はその上、`dot-mind` と `engine` はさらに上にあります。`route.ts` がそれらをつなぎ合わせます。
+
+## 4. 一回のリクエストが通る関数
+
+**規則が認識できる計測を一つ報告する**:
+
+```text
+POST /api/bot
+  middleware → guardRequest                       本機自身のページかどうか
+  route.POST → parseIntent                        dot-mind.ts
+      isOffenseRequest                            拒否ゲート
+      readOpponentMove                            upgrade.ts
+          readArtexMove / matchSymptom            adversary-artex.ts / triage.ts
+  engage(move)                                    route.ts
+      releaseBusinessBudget                       事業予算が上限に達していたら一段戻す
+      reviewCall(actuator)                        constitution.ts
+      prisma.sensorReading.create                 自陣の計測値を一件記録する
+      executeLoop                                 engine.ts
+          inferPolicy → decide → evaluateDecision
+          applyDomain → antibody / systemState / moduleState
+  prisma.auditEvent.create                        この一文を記録する
+```
+
+**規則が認識できない陳述を一つ報告する**:
+
+```text
+route.POST → parseIntent が talk を返す
+  activeGuardLabel                                インジェクション判定
+  matchSymptom                                    規則に当たったが定例作業らしい → 尋ねる
+  worthAsking → askLocalSeatDetailed(TRIAGE_SYSTEM)  本機の席だけに聞く。最大 35 秒待つ
+  readSuggestion                                  ラベルは一覧の中、根拠は元の発言
+  pendingMove = …；speakSuggestion                 「确认」（確認）を待つ
+  時間切れ（モデルがまだ読み込み中） → speakSeatWaking  ありのままに言い、雑談として扱わない
+次の一文「确认」（確認） → engage(pendingMove.move)
+```
+
+**雑談**: `readingsDigest` → `askDefender` → `vetReply` → 表示する。または `groundedStatus` に置き換える。
+
+**ブレーカのポーリング**（ページから 20 秒ごとに一回）:
+
+```text
+POST /api/bot {watch: true}
+  readLocalBreaker → noteBaseline → expireBreakerRules
+  decideBreaker                                   四種類の信号から一つを取る
+  claimBreaker                                    同じ事象は沈黙期間内に繰り返さない
+  rememberBreaker → holdOutbound(10 分) → blockPublicSource
+  engage(…, 予算は戻さない)
+```
+
+**一回のティック**: `tickSim` → 合成の計測値を一件書く → 順番が来たモジュールが `executeLoop` → 四ティックごとにガバナンス提案を一件足す。
+
+## 5. データベース
+
+SQLite で、ファイルは一つ、テーブルは八つです。定義は `prisma/schema.prisma` にあります。
+
+```mermaid
+erDiagram
+  Tenant ||--o{ ModuleState : "tenantId"
+  Tenant ||--o{ SensorReading : "tenantId"
+  ModuleState ||..o{ Antibody : "moduleSlug、外部キーなし"
+  ModuleState ||..o{ HoldoutCase : "moduleSlug、外部キーなし"
+  ModuleState ||..o{ AuditEvent : "moduleSlug、外部キーなし"
+
+  SystemState {
+    int id PK "常に 1"
+    boolean killSwitch
+    float fitness
+    float attackerCost
+    float businessLoss
+    float physicalRisk
+    float businessBudget
+    float physicalBudget
+    float falsePositiveBudget
+    int tick
+    int catalogSize "常に 15"
+    datetime updatedAt
+  }
+  Tenant {
+    string id PK
+    string name
+    string kind
+    string narrative
+  }
+  ModuleState {
+    string id PK "モジュールの slug"
+    string name
+    string domain
+    string osRole "kernel または product"
+    string tenantId FK
+    string phase
+    string status
+    string gateReason
+    string canAuto "JSON"
+    string mustAsk "JSON"
+    string observation "JSON"
+    string inference "JSON"
+    string proposal "JSON"
+    string evaluation "JSON"
+    string domainState "JSON"
+    string previousDomain "JSON"
+    datetime updatedAt
+  }
+  SensorReading {
+    string id PK
+    string tenantId FK
+    string kind
+    string summary
+    string metrics "JSON"
+    datetime createdAt
+  }
+  HoldoutCase {
+    string id PK
+    string moduleSlug
+    string label
+    string desired
+    string behavior "JSON"
+    boolean frozen
+  }
+  Antibody {
+    string id PK
+    string moduleSlug
+    int version
+    string actuator
+    string params "JSON"
+    float fitness
+    boolean active
+    datetime createdAt
+  }
+  AuditEvent {
+    string id PK
+    datetime at
+    string actor
+    string moduleSlug
+    string action
+    string detail
+  }
+  GovernanceProposal {
+    string id PK
+    string kind
+    string title
+    string detail
+    string status
+    boolean merged "常に false"
+    datetime createdAt
+  }
+```
+
+本当の外部キーは二本だけです。`ModuleState.tenantId` と `SensorReading.tenantId` が `Tenant` を指します。抗体、ホールドアウト、監査は `moduleSlug` という文字列でモジュールに対応づけていて、データベースはそれを強制しません。`SystemState` と `GovernanceProposal` は独立したテーブルです。
+
+| テーブル | 何を保存するか | 初期の行数 | 誰が書くか |
+| --- | --- | --- | --- |
+| `SystemState` | 全体の状態: キルスイッチ、適応度の三つの成分、三つの予算、ティック、一覧の長さ | 1 | エンジンが昇格のときに適応度を変える。ティックが `tick` を変える。`setKill` がキルスイッチを変える |
+| `Tenant` | 七つのデモテナント | 7 | デモデータを入れるときだけ書く |
+| `ModuleState` | 二十二のモジュールそれぞれの状態、直近一巡の五段階の記録、デモ領域の状態とその一つ前の版 | 22 | エンジンが一巡するたびに書く。ロールバックと人のゲートも書く |
+| `SensorReading` | 自陣の計測値。`metrics` は九つの数: 間隔の分散、一時間あたりのアカウント数、漏洩フィールドのヒット、反復度、休止の分数、委託先の健全性、設定値のずれ、一分あたりのツール呼び出し、範囲拡大の回数 | 7 | ティックごとに一件。会話で一回切断するたびに一件 |
+| `HoldoutCase` | 凍結したホールドアウト。モジュールごとに二件 | 44 | デモデータを入れるときだけ書く |
+| `Antibody` | 昇格した動作。モジュールごとに版が一列に並び、有効なのは一つの版だけ | 0 | エンジンが昇格のときに書く。ロールバックのときに無効にする |
+| `AuditEvent` | 監査台帳 | 1 | すべての経路が書く |
+| `GovernanceProposal` | ガバナンス提案。`merged` が真になることは決してない | 2 | デモデータを入れるとき、範囲拡大のとき、四ティックごと、新しい分類器を見つけたときに書く。人が承認または却下したときに `status` を変える |
+
+監査によく出てくる `action`:
+
+| `actor` | `action` | いつ |
+| --- | --- | --- |
+| `athena-dot` | `utterance` | あなたが、雑談でも拒否されるものでもない一文を言った |
+| `athena-dot` または `ticker` | `observe`、`infer` | エンジンが計測値を読み、政策形状を推論した |
+| `engine` | `propose`、`eval`、`promote`、`gated`、`rejected`、`governance` | エンジンの後半の段階 |
+| `athena-dot` | `suggest` | 本機のモデルが読みを一つ提案した |
+| `human` | `confirm` | あなたが読みを一つ確認した |
+| `athena-dot` | `local_breaker` | ブレーカが当たった |
+| `athena-dot` | `host_sense`、`host_denied` | 本機を見た、または見ることを許されなかった |
+| `athena-dot` | `rank` | インジェクション・ガードの較正 |
+| `human` | `kill_on`、`kill_off`、`gate_approve`、`gate_reject`、`gate_held`、`rollback`、`approved_by_human`、`rejected`、`seed` | 人が画面上で行ったこと |
+| `kill-switch` | `refused`、`tick_refused`、`rollback_refused`、`gate_refused` | キルスイッチが止めたこと |
+
+## 6. HTTP API
+
+どの API もループバックアドレス上にだけあり、まずリクエストガードを通ります。
+
+| メソッドとパス | リクエスト本文 | 返すもの | 副作用の有無 |
+| --- | --- | --- | --- |
+| `GET /api/bot` | — | 最初のあいさつ、`state`、在席しているインジェクション・ガード、GLM の状態 | なし |
+| `POST /api/bot` | `{message, consent?, quiet?}` | `{text, mood, intent, state}`。`ideas` が付くこともある | その一文しだい。ハンドブック第 5 節を参照 |
+| `POST /api/bot` | `{watch: true}` | `{watch: {log, failed, tasks, starts, users, tasksOk, startsOk, usersOk, held}, stack: {headline, blocked}, text}` | 本機を読む。ブレーカが当たったときは一回切断する |
+| `GET /api/status` | — | キルスイッチ、適応度、ティック、一覧の長さ、モジュールの状態、提案 | なし |
+| `GET /api/audit/export` | — | 監査を最大 500 件、古いものから新しいものへ。「这是演示账本」（これはデモの台帳です）という声明が付く | なし |
+| `POST /api/kill` | `{on: true または false}` | `{killSwitch, catalogSize}` | キルスイッチを押す、または離す |
+| `POST /api/governance` | `{id, verdict}`。`verdict` は `approved_by_human`。ほかの値はすべて却下とみなす | `{status, merged, catalogSize}` | 提案の状態を変える。マージはしない |
+| `POST /api/modules/<slug>/run` | — | `{status, domainState, gateReason}` | そのモジュールを一巡走らせる |
+| `POST /api/signals` | `{shape}`。値は `cadence`、`tool_burst`、`scope_creep` のどれか | その形状がどの政策、どの動作に分類されるか | なし。分類するだけ |
+| `POST /api/tick` | — | `{refused, tick, slug, status}` | ティックを一つ進める |
+
+`state` の形: `{killSwitch, fitness, tick, catalogSize, pending}`。`mood` は `idle`、`watching`、`thinking`、`gated`、`kill` のどれかです。
+
+## 7. 設定
+
+すべて `.env` に書きます。データベースのパスを除いて、どれも書かなくてかまいません。
+
+| 変数 | 既定値 | 役割 |
+| --- | --- | --- |
+| `DATABASE_URL` | `file:./dev.db` | SQLite ファイルの場所。`prisma/` からの相対パス |
+| `ATHENA_PORT` | `3030` | 待ち受けポート。1024 から 65535。`.env` にもコマンドラインにも書ける。コマンドラインが優先 |
+| `ATHENA_HOST` | `127.0.0.1` | バインドするアドレス。ほかの値に変えると、ログインのない API をネットワークに出すことになる。これも `.env` に書ける |
+| `ATHENA_ALLOWED_HOSTS` | 空 | リクエストガードが追加で受け入れる `ホスト名:ポート`。カンマ区切り |
+| `ZAI_API_KEY`（または `ZHIPU_API_KEY`、`GLM_API_KEY`） | 空 | 智譜 GLM-5.3 につなぐ |
+| `GLM_LOCAL_URL` | `http://127.0.0.1:8080` | 本機の GLM サービス。それが本当に GLM モデルを一覧に出すときだけ使う |
+| `DEEPSEEK_API_KEY` | 空 | DeepSeek 公式 API につなぐ |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek API で使うモデル名 |
+| `HF_TOKEN`（または `HUGGING_FACE_HUB_TOKEN`） | 空 | DeepSeek の席に Hugging Face Router を通らせる |
+| `ATHENA_LIGHT_MODEL` | 空 | 本機に Qwen3 が複数あるとき、軽量の席でどれを使うかを指定する。`ollama list` に表示される完全な名前を書く。一覧にないもの、名前に qwen3 を含まないもの、未審査ウェイトのものは、どれも採用しない |
+| `NEXT_TELEMETRY_DISABLED` | 起動スクリプトが `1` に設定する | Next.js の匿名利用統計 |
+
+## 8. コマンド
+
+| コマンド | 何をするか |
+| --- | --- |
+| `npm install` | 依存関係を入れ、Prisma クライアントを生成する |
+| `npm run setup` | 初めて使うとき: `.env` を作り、データベースを作り、デモデータを入れる。何度実行してもよい |
+| `npm run dev` | サービスを起動する（開発モード）。既定は `http://127.0.0.1:3030` |
+| `npm run build` のあと `npm start` | ビルドしてから本番モードで起動する |
+| `npm run bot` | デスクトップのウィンドウを開く |
+| `npm run check` | 自己検査 |
+| `npm run eval` | 防御評価。規則だけを走らせる |
+| `npm run eval -- --model` | 防御評価。本機のモデルの読みも加える |
+| `npm run db:seed` | デモデータだけを入れる |
+| `npx tsx scripts/warm-guard.ts` | インジェクション分類器を一回強制的に較正し、成績を表示する |
+
+## 9. 自己検査と評価
+
+**自己検査**（`scripts/self-check.ts`）は決定的で、ネットワークもモデルも要りません。調べるのは境界が壊されていないかどうかです。例えば次のとおりです。
+
+- モジュールが二十二個、実行器の一覧が十五個で、禁止項目がそろっている。
+- 攻撃の言い回し、攻撃ツール、ファジング、能動探査がすべて拒否される。
+- 所有者が自分は攻撃されていると言っても、拒否されない。
+- 認識できる計測が正しいモジュールに届く。雑談、質問、定例作業は実行を引き起こさない。
+- キルスイッチの状態を尋ねても、押されることはない。現状を尋ねると計測値が返る。
+- モデルの読み: 一覧にないラベルや、でっち上げた根拠は捨てられる。
+- 根拠のない「没事」（問題ない）は検証で止められる。計測値の足場は返答に出てこない。
+- リクエストガードが、どの種類のリクエストを通し、どれを拒否するか。
+- Linux の計測値のパーサ（見本のテキストで試す。実際の事象には頼らない）。
+- 起動設定が、既定ではループバックだけにバインドする。
+
+**評価**（`scripts/defense-eval.ts`）が答えるのは「役に立つかどうか」です。防御側が言いそうな文をまとめて同じ判定に一通り通しますが、動作は何も実行しません。文、グループ分け、測り方は [DEFENSE-EVAL.ja.md](DEFENSE-EVAL.ja.md) を見てください。
+
+コードを変えたあとは、少なくとも次の三つを実行してください。
+
+```bash
+npx tsc --noEmit     # 型チェック
+npm run check        # 自己検査
+npm run build        # 本番ビルド
+```
