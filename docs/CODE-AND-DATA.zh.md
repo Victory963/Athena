@@ -16,7 +16,7 @@
 | 脚本 | `tsx` | 直接运行 TypeScript 写的自检和评测 |
 | 大模型 | 本机 Ollama，或你填了密钥的托管接口 | 可选。不装也能运行 |
 
-代码大约 10,500 行（不含文档），其中 TypeScript 约 9,600 行。
+代码大约 11,000 行（不含文档），其中 TypeScript 约 10,100 行；评测句子也算在里面。
 
 ## 2. 目录树
 
@@ -97,15 +97,15 @@ Athena/
 | `constitution.ts` | 306 | 宪法：十五个动作、二十个禁止项、动作效果、适应度、政策形状、六层法律 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二个模块和七个演示租户的定义 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 执行引擎：观察、推断、提案、评估、晋升或闸门、回滚、节拍、杀开关、治理 | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 418 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
-| `triage.ts` | 435 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 464 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 486 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX 对手画像：只读指纹和对应的一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
 | `upgrade.ts` | 139 | 把一句话变成一手；软件信任根；补丁闸门；合成自我博弈 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
-| `model-stack.ts` | 347 | 五席模型栈：谁在岗、选哪一席、怎么问 | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
-| `glm-resident.ts` | 235 | 智谱 GLM 通道；本机 GLM 服务的身份确认；GLM-5.2 权重登记 | `askGlm`、`glmStatus`、`localGlmReady` |
-| `prompt-rules.ts` | 48 | 各席共用的约束；模型回答的校验 | `SEAT_RULES`、`vetReply` |
-| `local-breaker.ts` | 676 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
-| `host-sense.ts` | 197 | 主机探测：进程数、监听端口、内存、磁盘 | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
+| `model-stack.ts` | 343 | 五席模型栈：谁在岗、选哪一席、怎么问 | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
+| `glm-resident.ts` | 233 | 智谱 GLM 通道；本机 GLM 服务的身份确认；GLM-5.2 权重登记 | `askGlm`、`glmStatus`、`localGlmReady` |
+| `prompt-rules.ts` | 191 | 聊天提示里的两类问题和必守规则；整段校验和逐句校验 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
+| `local-breaker.ts` | 686 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `host-sense.ts` | 205 | 主机探测：进程数、监听端口、内存、磁盘 | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
 | `guard-roster.ts` | 130 | 注入守卫的封闭名单、本机词表、冻结留出集、在岗记录 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
 | `guard-rank.ts` | 191 | 加载分类器、按留出集排名、把 Hub 上的新分类器变成提案 | `activeGuardLabel`、`rankGuards` |
 | `request-guard.ts` | 70 | 自身接口的守卫判定，纯函数 | `guardRequest` |
@@ -151,7 +151,7 @@ route.POST → parseIntent 得到 talk
 下一句「确认」 → engage(pendingMove.move)
 ```
 
-**闲聊**：`readingsDigest` → `askDefender` → `vetReply` → 显示，或换成 `groundedStatus`。
+**闲聊**：`readingsDigest` → `askDefender` → `vetReply` → `groundReply`（逐句删掉编出来的具体事实）→ 显示；或换成 `groundedStatus`、`speakUnsupported`。问「你刚才做了什么」时改走 `recentActions`，直接读审计账本。
 
 **断路器轮询**（页面每 20 秒一次）：
 
@@ -324,6 +324,7 @@ erDiagram
 | `DEEPSEEK_API_KEY` | 空 | 接通 DeepSeek 官方接口 |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek 接口用的模型名 |
 | `HF_TOKEN`（或 `HUGGING_FACE_HUB_TOKEN`） | 空 | 让 DeepSeek 席位走 Hugging Face Router |
+| `ATHENA_USER_DATA` | 空 | 桌面壳的配置目录。设了就用这个目录，不和默认的混在一起，用来在同一台电脑上跑第二份 Athena |
 | `ATHENA_LIGHT_MODEL` | 空 | 本机有多个 Qwen3 时，指定轻量席用哪一个。写 `ollama list` 里显示的完整名字；不在列表里、名字不含 qwen3、或是未审查权重的，一律不采用 |
 | `NEXT_TELEMETRY_DISABLED` | 启动脚本设成 `1` | Next.js 的匿名使用统计 |
 
@@ -339,6 +340,7 @@ erDiagram
 | `npm run check` | 自检 |
 | `npm run eval` | 防御评测，只跑规则 |
 | `npm run eval -- --model` | 防御评测，加上本机模型的读法 |
+| `npm run eval -- --model --only final2` | 只跑独立作者写的终测集二；`final3` 同理 |
 | `npm run db:seed` | 只装演示数据 |
 | `npx tsx scripts/warm-guard.ts` | 强制校准一次注入分类器并打印成绩 |
 

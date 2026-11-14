@@ -92,6 +92,7 @@ Once you pick any of them or type a line yourself, this card folds away.
 - The input box is in the middle; press Enter or click the arrow on the right to send. Nothing can be sent while it is empty or while a reply is pending.
 - While waiting for a reply, a 「…」 appears in the chat area. If no reply arrives within 45 seconds, it shows 「这一轮没有返回。直接说对方这一手。」 (nothing came back this turn. Just state the opponent's move.)
 - Your lines are on the right (gray background) and Athena's replies on the left (white background). Line breaks in replies are kept.
+- If the model's reply contains specific claims that no reading supports, those sentences are removed, and one more line appears at the end: 「（删掉了 N 句没有读数或记录支撑的话。）」 (removed N sentences that no reading or record supports.)
 - The interface, the buttons and Athena's own words are in Chinese only. You can type in Chinese, English or Japanese: the rules mainly recognise Chinese, and some English too; for Japanese and most English statements, the local model gives a reading (this needs a local model to be installed). To confirm, you can reply 「确认」 (confirm), 「確認」, 「はい」, 「yes」 or 「ok」.
 
 For what you can say and what you get back, see sections 3 and 5 of the handbook. The most common ones:
@@ -181,3 +182,6 @@ The status words next to the modules in the left column:
 - When you share the screen, no system picker pops up; instead, the plus menu lists the names of the screens and windows for you to click.
 - The window is only allowed to use the camera, the microphone and screen sharing; the page cannot open new windows and cannot access Node.
 - The 「控制面」 (control plane) entry is not visible in the desktop shell; the console can still be opened in a browser.
+- If it started the server itself, the server is stopped together with the window when you close it (on Windows, the whole process tree is stopped); a server you started separately is not affected. It waits up to 60 seconds for the server to start.
+- The environment variable `ATHENA_USER_DATA` can give the desktop shell a separate configuration folder, so that a second copy of Athena can run on the same computer.
+- All of the above was actually verified on Windows 11 with Electron 44.7.2: starting the server itself, reusing a server that is already running, showing the notice page when the port is taken, and stopping the server after the window is closed; the page has no `require` and no `process`, `window.open` is refused, the notification permission is refused, and the list of screens can be fetched.

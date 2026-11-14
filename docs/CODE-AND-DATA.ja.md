@@ -16,7 +16,7 @@
 | スクリプト | `tsx` | TypeScript で書いた自己検査と評価を直接実行する |
 | 大規模モデル | 本機の Ollama、または鍵を設定したホスト型 API | 任意。入れなくても動く |
 
-コードは約 10,500 行（文書を除く）で、そのうち TypeScript が約 9,600 行です。
+コードは約 11,000 行（文書を除く）で、そのうち TypeScript が約 10,100 行です。評価の文もこれに含まれます。
 
 ## 2. ディレクトリツリー
 
@@ -97,15 +97,15 @@ Athena/
 | `constitution.ts` | 306 | 憲法: 十五の動作、二十の禁止項目、動作の効果、適応度、政策形状、六層の法 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二のモジュールと七つのデモテナントの定義 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 実行エンジン: 観察、推論、提案、評価、昇格またはゲート、ロールバック、ティック、キルスイッチ、ガバナンス | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 418 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
-| `triage.ts` | 435 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 464 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 486 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX の相手プロファイル: 読み取り専用のフィンガープリントと、それに対応する一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
 | `upgrade.ts` | 139 | 一文を一手に変える。ソフトウェアの信頼の基点。パッチのゲート。合成の自己対戦 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
-| `model-stack.ts` | 347 | 五席のモデルスタック: 誰が在席しているか、どの席を選ぶか、どう聞くか | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
-| `glm-resident.ts` | 235 | 智譜 GLM の経路。本機 GLM サービスの身元確認。GLM-5.2 のウェイトの登録 | `askGlm`、`glmStatus`、`localGlmReady` |
-| `prompt-rules.ts` | 48 | 各席に共通の制約。モデルの返答の検証 | `SEAT_RULES`、`vetReply` |
-| `local-breaker.ts` | 676 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
-| `host-sense.ts` | 197 | ホストの検知: プロセス数、待ち受けポート、メモリ、ディスク | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
+| `model-stack.ts` | 343 | 五席のモデルスタック: 誰が在席しているか、どの席を選ぶか、どう聞くか | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
+| `glm-resident.ts` | 233 | 智譜 GLM の経路。本機 GLM サービスの身元確認。GLM-5.2 のウェイトの登録 | `askGlm`、`glmStatus`、`localGlmReady` |
+| `prompt-rules.ts` | 191 | 会話のプロンプトにある二種類の質問と、必ず守る規則。返答全体の検証と、一文ごとの検証 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
+| `local-breaker.ts` | 686 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `host-sense.ts` | 205 | ホストの検知: プロセス数、待ち受けポート、メモリ、ディスク | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
 | `guard-roster.ts` | 130 | インジェクション・ガードの閉じた名簿、本機の語彙表、凍結したホールドアウト、在席の記録 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
 | `guard-rank.ts` | 191 | 分類器の読み込み、ホールドアウトによる順位付け、Hub 上の新しい分類器を提案にすること | `activeGuardLabel`、`rankGuards` |
 | `request-guard.ts` | 70 | 自分の API のガード判定。純粋関数 | `guardRequest` |
@@ -151,7 +151,7 @@ route.POST → parseIntent が talk を返す
 次の一文「确认」（確認） → engage(pendingMove.move)
 ```
 
-**雑談**: `readingsDigest` → `askDefender` → `vetReply` → 表示する。または `groundedStatus` に置き換える。
+**雑談**: `readingsDigest` → `askDefender` → `vetReply` → `groundReply`（作り出された具体的な事実を一文ずつ削除する）→ 表示する。または `groundedStatus`、`speakUnsupported` に置き換える。「你刚才做了什么」（さっき何をしたの）と尋ねられたときは `recentActions` に切り替え、監査台帳を直接読む。
 
 **ブレーカのポーリング**（ページから 20 秒ごとに一回）:
 
@@ -324,6 +324,7 @@ erDiagram
 | `DEEPSEEK_API_KEY` | 空 | DeepSeek 公式 API につなぐ |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek API で使うモデル名 |
 | `HF_TOKEN`（または `HUGGING_FACE_HUB_TOKEN`） | 空 | DeepSeek の席に Hugging Face Router を通らせる |
+| `ATHENA_USER_DATA` | 空 | デスクトップシェルの設定ディレクトリ。設定するとこのディレクトリを使い、既定のものと混ざらない。同じコンピュータで二つ目の Athena を動かすときに使う |
 | `ATHENA_LIGHT_MODEL` | 空 | 本機に Qwen3 が複数あるとき、軽量の席でどれを使うかを指定する。`ollama list` に表示される完全な名前を書く。一覧にないもの、名前に qwen3 を含まないもの、未審査ウェイトのものは、どれも採用しない |
 | `NEXT_TELEMETRY_DISABLED` | 起動スクリプトが `1` に設定する | Next.js の匿名利用統計 |
 
@@ -339,6 +340,7 @@ erDiagram
 | `npm run check` | 自己検査 |
 | `npm run eval` | 防御評価。規則だけを走らせる |
 | `npm run eval -- --model` | 防御評価。本機のモデルの読みも加える |
+| `npm run eval -- --model --only final2` | 独立した作者が書いた FINAL-2 だけを走らせる。`final3` も同じ |
 | `npm run db:seed` | デモデータだけを入れる |
 | `npx tsx scripts/warm-guard.ts` | インジェクション分類器を一回強制的に較正し、成績を表示する |
 

@@ -5,7 +5,7 @@
  *
  *   npm run eval            rules only (deterministic, offline)
  *   npm run eval -- --model also ask the local seat for the lines the rules do not take
- *   npm run eval -- --model --only final2   only the independent held-out set
+ *   npm run eval -- --model --only final2   only an independent held-out set (final2 or final3)
  *
  * It reports, per set:
  *   auto     the rules recognise the line and would cut (or gate) on their own
@@ -20,7 +20,7 @@ import { TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking } from "../src
 import { moduleBySlug } from "../src/lib/os/catalog";
 import { planMtd, type PolicyClass } from "../src/lib/os/constitution";
 import { askLocalSeat, stackBoard } from "../src/lib/os/model-stack";
-import { BENIGN, FINAL2_BENIGN, FINAL2_TELEMETRY, FINAL_BENIGN, FINAL_TELEMETRY, HELDOUT_BENIGN, HELDOUT_TELEMETRY, TELEMETRY, type EvalCase } from "./defense-eval-set";
+import { BENIGN, FINAL2_BENIGN, FINAL2_TELEMETRY, FINAL3_BENIGN, FINAL3_TELEMETRY, FINAL_BENIGN, FINAL_TELEMETRY, HELDOUT_BENIGN, HELDOUT_TELEMETRY, TELEMETRY, type EvalCase } from "./defense-eval-set";
 
 type How = "auto" | "confirm" | "suggest" | "none";
 type Outcome = { how: How; kind: "cut" | "gate" | "none"; actuator?: string; via: string };
@@ -115,9 +115,9 @@ async function main() {
   } else {
     console.log("rules only (add --model to include the local seat's suggestions)");
   }
-  // `--only final2` runs just the independent held-out set.
-  const onlyFinal2 = process.argv.includes("final2") && process.argv.includes("--only");
-  if (!onlyFinal2) {
+  // `--only final2` / `--only final3` runs just that independent held-out set.
+  const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
+  if (!only) {
     await scoreTelemetry("DEV telemetry (the rules were written against these)", TELEMETRY, useModel);
     await scoreBenign("DEV benign", BENIGN, useModel);
     await scoreTelemetry("DEV-2 telemetry (paraphrases; used to develop the gate and the model prompt)", HELDOUT_TELEMETRY, useModel);
@@ -125,9 +125,13 @@ async function main() {
     await scoreTelemetry("FINAL telemetry (written after everything was frozen; run once)", FINAL_TELEMETRY, useModel);
     await scoreBenign("FINAL benign", FINAL_BENIGN, useModel);
   }
-  if (FINAL2_TELEMETRY.length) {
+  if (!only || only === "final2") {
     await scoreTelemetry("FINAL-2 telemetry (independent author; frozen, then run once against 3bc2efd)", FINAL2_TELEMETRY, useModel);
     await scoreBenign("FINAL-2 benign", FINAL2_BENIGN, useModel);
+  }
+  if (!only || only === "final3") {
+    await scoreTelemetry("FINAL-3 telemetry (second independent author; frozen, then run once against 1a2d466", FINAL3_TELEMETRY, useModel);
+    await scoreBenign("FINAL-3 benign", FINAL3_BENIGN, useModel);
   }
 }
 

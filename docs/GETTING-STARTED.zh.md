@@ -4,17 +4,17 @@
 
 这一页写给第一次接触编程的人：从安装工具开始，到在浏览器里和 Athena 说上话，再到可选的本机模型、桌面窗口、更新、重置和卸载。每一步都写了要输入什么、会看到什么、出错了怎么办。运行原理见 [HANDBOOK.zh.md](HANDBOOK.zh.md)。
 
-实测范围：本页的命令在 Linux（WSL2 上的 Ubuntu 24.04，Node.js 22.22.2，npm 10.9.7）上完整跑过。第 7 节里用「>」引出的回答，除了「没有本机模型时」那一句，都是在一本全新的演示账本上、用 4B 本机模型实际得到的。那一句和正文里提到的另外两个变体（没有模型时的第二行状态、分类器没下载成功时的「本机词表」）取自代码，没有实测。Windows 和 macOS 的步骤用的是同样的命令，但这一轮没有在这两种系统上实际跑过。
+实测范围：本页的命令在 Linux（WSL2 上的 Ubuntu 24.04，Node.js 22.22.2，npm 10.9.7）上完整跑过。第 7 节里用「>」引出的回答，除了「没有本机模型时」那一句，都是在一本全新的演示账本上、用 4B 本机模型实际得到的。那一句和正文里提到的另外两个变体（没有模型时的第二行状态、分类器没下载成功时的「本机词表」）取自代码，没有实测。Windows 11（Node.js 24.11.0，npm 11.6.1，PowerShell 5.1）上也实际跑过：安装、`npm run setup`、启动、断路器、主机探测、防火墙规则和桌面窗口都验证了，结果见 [DEFENSE-EVAL.zh.md](DEFENSE-EVAL.zh.md)。macOS 没有实际跑过。
 
 ## 0. 先知道这几件事
 
 - Athena 装好以后只在你这台电脑上运行。它的网页地址是 `http://127.0.0.1:3030`，只有这台电脑自己能打开。
 - 界面、按钮和 Athena 的回答都是中文。你可以用中文、英文或日文输入（见第 7 节最后）。
-- 它不会改动你的电脑。对话里的「落刀」只是在演示账本（一个本机数据库文件）里记下一个防守动作。真正碰到电脑的只有三样：只读地读几项系统读数；断路器触发后暂停 10 分钟对外模型调用；在 Windows 上，断路器可能写一条 30 分钟后自动撤掉的入站阻断规则。
+- 它不会改动你的电脑。对话里的「落刀」只是在演示账本（一个本机数据库文件）里记下一个防守动作。真正碰到电脑的只有三样：只读地读几项系统读数；断路器触发后暂停 10 分钟对外模型调用；在 Windows 上，断路器可能写一条 30 分钟后自动撤掉的入站阻断规则（只有以管理员身份运行 Athena 时才写得成）。
 - 不装大模型也能用；装一个本机模型会好用很多（第 8 节）。
 - 你需要：
   - Windows 10/11、macOS 或 Linux；
-  - 约 2 GB 可用磁盘（装完依赖约 1.3 GB，注入分类器约 300 MB；本机模型另算）；
+  - 约 2.5 GB 可用磁盘（依赖约 1.2–1.3 GB，注入分类器约 300 MB，桌面窗口用的 Electron 约 370 MB；本机模型另算）；
   - 建议至少 8 GB 内存（测试机上服务进程约占 1.6 GB）；
   - 第一次安装时能上网。
 
@@ -73,7 +73,7 @@ cd Athena
 npm install
 ```
 
-- 会下载约 247 个包，装完约 1.3 GB，通常要几分钟。期间还会下载桌面窗口用的 Electron 和数据库用的 Prisma 引擎。
+- 会下载约 247 个包，装完约 1.2–1.3 GB，通常要几分钟。期间还会下载数据库用的 Prisma 引擎。桌面窗口用的 Electron 不在这一步下载，第一次运行 `npm run bot` 时才下载。
 - 最后没有出现红色的 `ERR!` 就是成功了。黄色的 `WARN` 可以不管。
 - 失败了先原样再跑一次；还不行，见第 11 节。
 
@@ -269,7 +269,7 @@ ATHENA_LIGHT_MODEL=qwen3:4b-instruct-2507-q4_K_M
 npm run bot
 ```
 
-会打开一个 Athena 窗口，系统托盘里有图标。没在运行的话，它会自己启动服务。桌面窗口这一轮没有实际打开测试。
+第一次运行时会先下载 Electron（压缩包约 158 MB，解压后约 370 MB），终端里显示 `Downloading Electron binary...`。然后打开一个 Athena 窗口，系统托盘里有图标。服务没在运行的话，它会自己启动，最多等 60 秒；关掉窗口时，它自己启动的服务也会一起停掉，你另外开着的服务不受影响。端口被别的程序占着时，窗口里只显示一页说明。这些在 Windows 11 上实际验证过；Linux 和 macOS 上的桌面窗口没有实际打开过。
 
 ## 10. 日常操作
 
@@ -291,7 +291,7 @@ npm run bot
 | PowerShell 里运行 `npm` 提示「禁止运行脚本」 | PowerShell 的执行策略挡住了 npm 的脚本 | 改用「命令提示符」（开始菜单搜 cmd）运行同样的命令；或在 PowerShell 里运行 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 后重开 |
 | `npm install` 出现 `ECONNRESET` 或 `ETIMEDOUT` | 网络断了或太慢 | 再跑一次；或者用 `npm install --maxsockets 1` 一次只下一个 |
 | 安装时提示下载 Prisma 引擎失败（地址里有 `binaries.prisma.sh`） | 连不上 Prisma 的下载服务器 | 换个网络再试；公司网络需要代理的，先设好 `HTTPS_PROXY`。Linux 上的进阶办法见本节最后 |
-| 安装时 Electron 下载失败 | 连不上 Electron 的下载地址 | 换个网络再试。它失败会让整个 `npm install` 失败 |
+| 第一次 `npm run bot` 提示 `Electron failed to install correctly` | 下载 Electron 时网络断了 | 换个网络后运行 `node node_modules/electron/install.js`，再 `npm run bot` |
 | `npm run setup` 提示 `"prisma" is not installed` | 还没装依赖 | 先运行 `npm install` |
 | `address already in use` | 端口被别的程序占着 | 按第 6 节在 `.env` 里换端口 |
 | 浏览器里只显示一行 `{"error":"这个地址不是本机回环名……"}` | 用了 `127.0.0.1` 和 `localhost` 以外的地址打开 | 用 http://127.0.0.1:3030 打开 |
@@ -322,7 +322,7 @@ cd ../../..
 npm run setup
 ```
 
-`sha256sum` 打印的两个值要和两个 `.sha256` 文件里的一致，不一致就删掉重下。`H` 是 Prisma 6.19.3 对应的引擎版本；`debian-openssl-3.0.x` 适用于 Ubuntu 22.04 以后这类用 OpenSSL 3 的系统。其他系统请看 Prisma 的官方文档。这样装会跳过所有安装脚本，Electron 也不会被下载，所以 `npm run bot` 用不了；在浏览器里用不受影响。
+`sha256sum` 打印的两个值要和两个 `.sha256` 文件里的一致，不一致就删掉重下。`H` 是 Prisma 6.19.3 对应的引擎版本；`debian-openssl-3.0.x` 适用于 Ubuntu 22.04 以后这类用 OpenSSL 3 的系统。其他系统请看 Prisma 的官方文档。这样装会跳过所有安装脚本；Electron 本来就是第一次运行 `npm run bot` 时才下载，不受影响。
 
 ## 12. 安全提醒
 

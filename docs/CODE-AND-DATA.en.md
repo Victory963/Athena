@@ -16,7 +16,7 @@ This page is for people who want to read or change the code: what technology is 
 | Scripts | `tsx` | Runs the self-check and the evaluation, written in TypeScript, directly |
 | Large models | Local Ollama, or a hosted API you have entered a key for | Optional. Athena runs without them |
 
-The code is about 10,500 lines (docs not included), of which about 9,600 are TypeScript.
+The code is about 11,000 lines (docs not included), of which about 10,100 are TypeScript; the evaluation sentences are counted in this too.
 
 ## 2. Directory tree
 
@@ -97,15 +97,15 @@ All the defensive logic is in this directory: twenty files.
 | `constitution.ts` | 306 | The constitution: the fifteen actions, twenty forbidden items, action effects, fitness, policy shapes, the six layers of law | `CLOSED_ACTUATORS`, `FORBIDDEN`, `EFFECTS`, `fitnessOf`, `inferPolicy`, `reviewCall`, `planMtd` |
 | `catalog.ts` | 505 | Definitions of the twenty-two modules and the seven demo tenants | `MODULES`, `TENANTS`, `moduleBySlug` |
 | `engine.ts` | 751 | The execution engine: observe, infer, propose, evaluate, promote or gate, roll back, tick, kill switch, governance | `executeLoop`, `tickSim`, `decide`, `evaluateDecision`, `rollbackModule`, `resolveGate`, `setKill`, `decideGovernance` |
-| `dot-mind.ts` | 418 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
-| `triage.ts` | 435 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 464 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
+| `triage.ts` | 486 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | The ARTEX adversary profile: read-only fingerprints and the matching moves | `readArtexMove`, `isArtexQuery`, `speakArtexProfile` |
 | `upgrade.ts` | 139 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
-| `model-stack.ts` | 347 | The five-seat model stack: who is on duty, which seat to choose, how to ask | `stackBoard`, `askDefender`, `askLocalSeat`, `askLocalSeatDetailed`, `chooseLightModel`, `pickLane`, `isUncensored`, `isOffenseTool` |
-| `glm-resident.ts` | 235 | The Zhipu GLM channel; identity check of the local GLM server; register of the GLM-5.2 weights | `askGlm`, `glmStatus`, `localGlmReady` |
-| `prompt-rules.ts` | 48 | Constraints shared by all seats; validation of model replies | `SEAT_RULES`, `vetReply` |
-| `local-breaker.ts` | 676 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
-| `host-sense.ts` | 197 | Host sensing: process count, listening ports, memory, disk | `senseHost`, `hostPolicyHint`, `parseSsListeners` |
+| `model-stack.ts` | 343 | The five-seat model stack: who is on duty, which seat to choose, how to ask | `stackBoard`, `askDefender`, `askLocalSeat`, `askLocalSeatDetailed`, `chooseLightModel`, `pickLane`, `isUncensored`, `isOffenseTool` |
+| `glm-resident.ts` | 233 | The Zhipu GLM channel; identity check of the local GLM server; register of the GLM-5.2 weights | `askGlm`, `glmStatus`, `localGlmReady` |
+| `prompt-rules.ts` | 191 | The two kinds of question in the chat prompt, and the rules that must always be kept; validation of the whole reply and of each sentence | `CHAT_KINDS`, `SEAT_RULES`, `vetReply`, `groundReply`, `unsupportedClaim` |
+| `local-breaker.ts` | 686 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
+| `host-sense.ts` | 205 | Host sensing: process count, listening ports, memory, disk | `senseHost`, `hostPolicyHint`, `parseSsListeners` |
 | `guard-roster.ts` | 130 | The closed roster of injection guards, the local lexicon, the frozen holdout, the on-duty record | `lexiconLabel`, `GUARD_HOLDOUT`, `admitRepo`, `readPin` |
 | `guard-rank.ts` | 191 | Loads classifiers, ranks them on the holdout, turns new classifiers on the Hub into proposals | `activeGuardLabel`, `rankGuards` |
 | `request-guard.ts` | 70 | The guard decision for Athena's own APIs; a pure function | `guardRequest` |
@@ -151,7 +151,7 @@ route.POST → parseIntent returns talk
 next line 「确认」 (confirm) → engage(pendingMove.move)
 ```
 
-**Small talk**: `readingsDigest` → `askDefender` → `vetReply` → shown, or replaced by `groundedStatus`.
+**Small talk**: `readingsDigest` → `askDefender` → `vetReply` → `groundReply` (removes made-up specific facts, sentence by sentence) → shown; or replaced by `groundedStatus` or `speakUnsupported`. When you ask 「你刚才做了什么」 (what did you just do), it goes through `recentActions` instead and reads the audit ledger directly.
 
 **Breaker polling** (the page polls once every 20 seconds):
 
@@ -324,6 +324,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `DEEPSEEK_API_KEY` | empty | Connects DeepSeek's official API |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | The model name used with the DeepSeek API |
 | `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) | empty | Sends the DeepSeek seat through the Hugging Face Router |
+| `ATHENA_USER_DATA` | empty | The desktop shell's configuration directory. When it is set, this directory is used and is not mixed with the default one; this is for running a second copy of Athena on the same computer |
 | `ATHENA_LIGHT_MODEL` | empty | When this computer has several Qwen3 models, chooses which one the light seat uses. Write the full name shown by `ollama list`; a name that is not in that list, does not contain qwen3, or is uncensored weights is never used |
 | `NEXT_TELEMETRY_DISABLED` | Set to `1` by the start scripts | Next.js's anonymous usage statistics |
 
@@ -339,6 +340,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npm run check` | Self-check |
 | `npm run eval` | Defensive evaluation, rules only |
 | `npm run eval -- --model` | Defensive evaluation, plus the local model's readings |
+| `npm run eval -- --model --only final2` | Runs only FINAL-2, written by an independent author; the same for `final3` |
 | `npm run db:seed` | Loads the demo data only |
 | `npx tsx scripts/warm-guard.ts` | Forces one calibration of the injection classifier and prints the scores |
 

@@ -113,7 +113,7 @@ Development and desktop dependencies (`devDependencies`):
 | Package | Version | Licence | What it does |
 | --- | --- | --- | --- |
 | `prisma` | 6.19.3 | Apache-2.0 | Creates the database and runs migrations |
-| `electron` | 44.7.2 | MIT | Desktop window |
+| `electron` | 44.7.2 | MIT | Desktop window. The program itself is not downloaded at install time, only the first time you run `npm run bot` (the Windows archive is about 158 MB) |
 | `typescript` | 5.9.3 | Apache-2.0 | Type checking |
 | `tsx` | 4.23.15 | MIT | Runs the self-check and evaluation scripts directly |
 | `tailwindcss` | 3.4.19 | MIT | Console styles |
@@ -177,8 +177,9 @@ Other:
 ## 11. Evaluation material and test environment
 
 - All three sets of evaluation sentences are defender-side descriptions written in-house in this round, in [`scripts/defense-eval-set.ts`](../scripts/defense-eval-set.ts): Dev 38 + 20 lines, Dev-2 31 + 16 lines, Final 30 + 20 lines. They are not a public benchmark, and they were not written by independent people.
+- FINAL-2 and FINAL-3 were added later: each has 30 telemetry lines, 20 benign lines and 20 chat questions. They were written by two other model agents, each given only plain-language descriptions of the categories and not allowed to open this repository (they could see none of the rules, the prompts or the earlier lines). When a set came in, its sha256 was recorded first, and then it was run only once against the frozen code. These sets are independent of the rules' author, but they were still written by models; they are not a public benchmark written by people. The answers to the chat questions were blind-judged by a third model agent that did not know which version gave them.
 - The injection classifier's 8-sentence frozen holdout is in `src/lib/os/guard-roster.ts` (`GUARD_HOLDOUT`); carried over.
-- Test environment: Ubuntu 24.04 on WSL2, Node.js 22.22.2, npm 10.9.7, git 2.43.0, Ollama 0.21.0; Chrome for Testing 149 for the interface tests.
+- Test environment: Ubuntu 24.04 on WSL2, Node.js 22.22.2, npm 10.9.7, git 2.43.0, Ollama 0.21.0; Chrome for Testing 149 for the interface tests. The Windows branch and the desktop shell were actually tested on Windows 11 (build 26200) on the same machine: Windows PowerShell 5.1, Node.js 24.11.0, npm 11.6.1, Electron 44.7.2.
 - For the numbers and how they were measured, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md).
 
 ## 12. Athena's own licence

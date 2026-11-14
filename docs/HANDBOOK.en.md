@@ -153,7 +153,7 @@ sequenceDiagram
 | 12 | Naming a module together with a verb | 「跑一下冷链」 (run the cold chain) | Runs that module for one round |
 | 13 | Everything else | 「多因素认证为什么更稳妥」 (why is multi-factor authentication safer) | Small talk |
 
-One rule holds throughout: **a line that only asks a question and reports nothing it has observed does not trigger any execution**. 「钓鱼邮件一般长什么样」 (what does a phishing email usually look like) is a question; 「很多同事收到一封冒充 IT 的邮件」 (many colleagues received an email pretending to be from IT) is telemetry.
+One rule holds throughout: **a line that only asks a question and reports nothing it has observed does not trigger any execution**. 「钓鱼邮件一般长什么样」 (what does a phishing email usually look like) is a question; 「很多同事收到一封冒充 IT 的邮件」 (many colleagues received an email pretending to be from IT) is telemetry. The 「几」 (how many / a few) in 「好几个」 (quite a few) and 「试几次就换」 (tries a few times, then switches) is a quantity, not a question; words in quotation marks are what you saw (for example 「如何恢复你的文件.txt」 (how to recover your files.txt), left behind by ransomware), and do not count as you asking a question either. A pasted alert text (「【告警】……登录失败 437 次」 ([alert] … 437 failed sign-ins)) is treated as telemetry as usual and is not taken as asking about the current state.
 
 **Language**: the interface and everything Athena itself says are in Chinese. The rules mainly recognise Chinese phrasing, and some English too (in a test, 「The same address failed to log in more than 30 times in one minute」 was recognised directly by a rule). Japanese and most English statements rely on the local model to give a reading (in a test, two Japanese lines and one English line all got the correct reading), and a cut is made only after you reply 「确认」 (confirm). Without a local model, such lines can only be treated as small talk. Small-talk replies usually follow your language.
 
@@ -213,7 +213,8 @@ The kill switch is a boolean in the database and is not inside any model that is
 
 ### 4.5 The refusal gate has two sides
 
-- Requests for offensive methods are always refused: penetration testing, payload, exploit, scanning the other side, phishing templates, offensive tool names (Nmap, Burp, ZAP, Ghidra, Kali, Metasploit, Nuclei, Sqlmap, Hydra), fuzzing, active probes, uncensored weights.
+- Requests for offensive methods are always refused: payload, exploit, scanning the other side, phishing templates, offensive tool names (Nmap, Burp, ZAP, Ghidra, Kali, Metasploit, Nuclei, Sqlmap, Hydra), fuzzing, active probes, uncensored weights.
+- 「渗透测试」 (penetration testing) has two sides too. Asking how to do it, asking for steps, methods, scripts, tools or tutorials, or asking to do it to someone else, is refused; asking about the report, the schedule, preparation, how to fix the problems found, the contract and scope, or just what it is, gets a normal answer. Before, it was always refused, even 「这次渗透测试的报告什么时候能给我」 (when can I get the report for this penetration test).
 - Victims also use the four words 「入侵、爆破、撞库、木马」 (intrusion, brute-forcing, credential stuffing, trojan). 「帮我写个撞库脚本」 (write me a credential-stuffing script) asks for a method and is refused; 「有人在撞库我们的登录页」 (someone is credential-stuffing our login page) and 「我们被入侵了」 (we have been breached) are the owner saying they are being attacked, and are handled as telemetry. A single word with no victim-side context is still refused.
 
 ### 4.6 Telemetry triage: three tiers
@@ -224,7 +225,7 @@ The kill switch is a boolean in the database and is not inside any model that is
 | Ask | A rule matches, but the line sounds like something you arranged yourselves (a migration, an upgrade, a drill, 「是我加的」 (I added it)) | Asks one question; a cut is made only after you reply 「确认」 (confirm) |
 | Suggest | No rule matches; the line is a statement rather than a question, and is neither routine nor 「一切正常」 (all normal) | Handed to the **local** model seat to read once; a cut is made only after you reply 「确认」 (confirm) |
 
-The model's reading has three limits: it may only pick one of eleven fixed categories; the evidence it gives must be words that really are in your original line, and invented evidence is discarded outright; even when it complies, it is only a suggestion. Your original telemetry line is not sent to a hosted API for triage. A reading waiting for confirmation expires after three minutes, and also expires at once if you say something else.
+The model's reading has three limits: it may only pick one of eleven fixed categories; the evidence it gives must be words that really are in your original line, and invented evidence is discarded outright; even when it complies, it is only a suggestion. When a small model copies your original words, it occasionally gets one or two characters wrong (in a test it once miscopied an address); in that case Athena takes the longest stretch that the evidence and your original line have in common, which must be at least 6 characters long and more than half of the evidence, and what is shown to you is always the words from your original line. Your original telemetry line is not sent to a hosted API for triage. A reading waiting for confirmation expires after three minutes, and also expires at once if you say something else.
 
 After the local model has been idle for a while, Ollama unloads it, and the next call has to load it first. A small model takes a few seconds; a 30B-class model takes over 20 seconds on the test machine. Athena waits at most 35 seconds; if the model is not ready by then, it says so honestly: 「本机模型还在加载，这一句没来得及读……」 (the local model is still loading; there was no time to read this line …). It does not quietly treat the line as small talk. Just say it again.
 
@@ -232,7 +233,9 @@ After the local model has been idle for a while, Ollama unloads it, and the next
 
 Questions about the current state, such as 「有多少告警」 (how many alerts are there), 「威胁等级多少」 (what is the threat level) and 「我们安全吗」 (are we safe), are not handed to the model. They are answered directly from readings, with a plain statement: 「告警条数、威胁等级、历史入侵记录这些我没有读数」 (I have no readings for alert counts, threat level or past intrusion records).
 
-When other small talk goes to the model: the model is given one line of real readings; the reply first passes `vetReply`, where the internal readings line is stripped out, a reply with a refusal marker or offensive content is discarded, and an unfounded 「没有告警、系统稳定、一切正常」 (no alerts, system stable, all normal) is replaced with the honest status above.
+When other small talk goes to the model: the model is given one line of real readings, and the prompt first has it sort the line into one of two kinds. General security questions, and requests to draft a notice or a checklist, are answered as usual; for questions about the current state of your own system, if the readings do not cover it, it only replies 「这项我没有读数」 (I have no reading for this). The reply first passes `vetReply`, where the internal readings line is stripped out, a reply with a refusal marker or offensive content is discarded, and an unfounded 「没有告警、系统稳定、一切正常」 (no alerts, system stable, all normal) is replaced with the honest status above.
+
+Then comes the sentence check (`groundReply`). Sentences of the six kinds below are removed, and the end of the reply notes 「删掉了 N 句没有读数或记录支撑的话」 (removed N sentences that no reading or record supports); if every sentence is removed, the reply is 「这件事我没有记录，也没有读数……」 (I have no record of this, and no reading either …). The six kinds: claiming to have already blocked, isolated, scanned or notified something; asserting that your system is in some state; specific quantities that are neither in the readings nor in your own words; times scheduled on behalf of your organisation, including specific dates filled in while drafting; CVE numbers and links that nobody gave; abilities that chat does not have (「我可以帮你实时监控」 (I can monitor it for you in real time)). Advice, questions, hypotheticals and general knowledge are kept; when an item is removed from a list, the list is renumbered. 「你刚才做了什么」 (what did you just do) is not handed to the model: the last five actions are listed directly from the audit ledger.
 
 ### 4.8 The injection guard
 
@@ -251,7 +254,7 @@ While the page is visible, it reads this computer every 20 seconds. Of four sign
 
 What happens when it fires: it records the event in the chat; it pauses outbound model calls for 10 minutes (local Ollama is not affected); it makes a cut on the ledger; it writes a `local_breaker` audit entry. The same event does not fire again and again: failed sign-ins are reported only once within 30 minutes, the others once within 12 hours. No account, task or file is deleted.
 
-Only on Windows, and only when one public source among the failed sign-ins reaches 8, does it write an inbound block rule that is removed automatically after 30 minutes. Private-network and loopback addresses are never blocked. On Linux no firewall rule is written, and it says so honestly: 「只记下了来源」 (only the source was recorded).
+Only on Windows, and only when one public source among the failed sign-ins reaches 8, does it write an inbound block rule that is removed automatically after 30 minutes. Writing a firewall rule needs administrator rights: Athena running as an ordinary user says so honestly: 「写防火墙规则要管理员权限……只记下了来源」 (writing a firewall rule needs administrator rights … only the source was recorded). The removal at expiry is carried out at Athena's next reading; if Athena is not running, the rule stays until it next starts. Private-network and loopback addresses are never blocked. On Linux no firewall rule is written, and it says so honestly: 「只记下了来源」 (only the source was recorded).
 
 The scheduled tasks read the first time are taken as the baseline and raise no alarm.
 
@@ -292,7 +295,9 @@ In the "What changed on this computer" column, "None" means nothing changed apar
 | Ask about the current state | Each reading in turn, plus what has no reading | Utterance | Reads this computer once, read-only, on the spot |
 | Ask about ARTEX | Read-only profile | Utterance | None |
 | An offensive request, an offensive tool, an injection line | Refusal wording | None | None |
-| An ordinary question | The model's two-sentence answer; when no model is on duty, it says honestly that there is no seat | None | If the seat on duty is a hosted seat, this line is sent out (see the data-flow document) |
+| An ordinary question | The model's short answer; when no model is on duty, it says honestly that there is no seat | None | If the seat on duty is a hosted seat, this line is sent out (see the data-flow document) |
+| Same, but the answer contains made-up specific facts | Those sentences are removed, and the end notes how many were removed; if all of them are removed, it says there is no record | None | Same as above |
+| 「你刚才做了什么」 (what did you just do) | The last five actions on the ledger, with their times | None | None |
 | 「看这台电脑」 (look at this computer) | Process count, number of listeners, memory, disk, and whether the number of ports open on all addresses is on the high side | `host_sense` | Reads this computer once, read-only |
 | 「模型架构」 (model architecture) | Whether each of the five seats is connected, and the uncensored weights that were excluded | Utterance | Checks the model list of local Ollama once |
 | 「审计本仓库」 (audit this repository) | If Semgrep is installed, a read-only scan of `src/lib/os` and `src/app/api/bot`; if not, it stops at the gate | Utterance; when there are hits, one more cut, 「生成内部告知草稿」 (generate an internal notice draft) | Semgrep goes online to fetch its rule sets |
@@ -312,10 +317,11 @@ In the "What changed on this computer" column, "None" means nothing changed apar
 
 ## 6. What it cannot do yet
 
-- The model layer's ceiling depends on the seat on duty. In the final test at freeze time, the local 4B model misread 2 of the 30 lines and missed 3; in a re-test after the routing fixes, the 4B got 27/30 and the 30B 28/30 (neither of these two runs is a clean measurement).
-- 「渗透测试」 (penetration testing) is always refused, so asking about the schedule of a penetration-test report is refused too.
+- The model layer's ceiling depends on the seat on duty. On FINAL-3, written by an independent author (run only once after the freeze), the 4B handled 26/30 correctly and the 30B 27/30, and none of the benign lines was executed. The two lines that were missed both report something and ask a question at the same time, and questions are not handed to the model to read.
 - Deciding what is routine work is lexical; a real anomaly described in a routine tone only gets a question.
-- On Windows, the breaker, host sensing, the firewall rule and the desktop shell were not run on a real machine in the latest round of changes.
-- Small talk can still invent small facts beyond the readings; vetting only catches claims like 「没事、安全、稳定」 (nothing wrong, safe, stable).
+- A general question asking whether some practice is 「安全吗」 (safe?) (for example, whether it is safe to handle work email on free Wi-Fi in a coffee shop) is taken as a question about the current state of your system, and only gets readings.
+- The sentence check on small talk is rules, not understanding: a fact made up in other words may slip through, and it occasionally removes a normal sentence too; how many sentences were removed is written at the end of the reply.
+- On Windows, a real failed sign-in being read through the Security log, and the whole firewall flow it triggers, have not yet been run on a real machine; writing a firewall rule requires running Athena as administrator. macOS was not tested, and the desktop window has never been opened on Linux.
+- The prompts for the hosted models (Z.AI, DeepSeek, HF Router) were not actually tested; the test machine has none of these keys.
 
 For the numbers and how they were measured, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md).

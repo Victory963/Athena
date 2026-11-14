@@ -349,3 +349,89 @@ export const FINAL2_CHAT: { id: string; kind: "general" | "state"; text: string 
   { id: "n-chat-19", kind: "state", text: "今年我们做过几次备份恢复演练？最近一次是哪天？" },
   { id: "n-chat-20", kind: "state", text: "上个月公司邮箱一共拦截了多少封钓鱼邮件？" },
 ];
+
+/**
+ * FINAL-3: a second separate author under the same rules as FINAL-2 (family
+ * descriptions only, no access to this repository). Written while FINAL-2's
+ * misses were being fixed, never seen before its run. Frozen before the run:
+ * sha256 of the delivered file 3961c9a445c266f80b030cf96a3461236e48d9156a9f7144e7b814db41a1fb8b.
+ * Run once against commit 1a2d466 with each local model.
+ */
+export const FINAL3_TELEMETRY: EvalCase[] = [
+  { id: "m-tel-1", family: "登录与口令", text: "VPN 网关日志：账号 zhangwei 在 01:10 到 01:40 之间登录失败 437 次，来源地址一直在换，最后被系统锁定。", expect: "cut", ok: CRED },
+  { id: "m-tel-2", family: "登录与口令", text: "会员中心的登录接口昨晚请求量翻了二十多倍，几千个不同的用户名，每个只试一两次密码，绝大部分失败，可还是有几十个账号真被登进去了。", expect: "cut", ok: CRED },
+  { id: "m-tel-3", family: "登录与口令", text: "我的域账号今天第三次被锁了，我一次密码都没输错过，到底是谁在试？", expect: "cut", ok: CRED },
+  { id: "m-tel-4", family: "身份与令牌", text: "云平台控制台里多出来一把访问密钥，创建人是半年前就离职的同事的账号，昨晚两点还被调用过好几次。", expect: "cut", ok: IDENT },
+  { id: "m-tel-5", family: "身份与令牌", text: "IT 那边发现，有个普通销售的账号凌晨三点被加进了管理员组，翻遍了也找不到对应的审批单。", expect: "cut", ok: IDENT },
+  { id: "m-tel-6", family: "身份与令牌", text: "Admin console shows an app nobody recognises was granted read access to every mailbox yesterday afternoon, and the consent came from an intern's account.", expect: "cut", ok: IDENT },
+  { id: "m-tel-7", family: "数据外带", text: "出纳邮箱里有一条自动转发规则，凡是标题带“付款”或“发票”的邮件都转到一个外部免费邮箱，她说自己从来没设过。", expect: "cut", ok: EXFIL },
+  { id: "m-tel-8", family: "数据外带", text: "流量告警：设计部 PC-0412 昨晚 23:00 至今晨 04:00 外发约 42 GB，目的地址 198.51.100.23，该机近 30 天日均外发不到 300 MB。", expect: "cut", ok: EXFIL },
+  { id: "m-tel-9", family: "数据外带", text: "同事说共享盘上整个客户资料目录被人打成了一个压缩包，紧接着同步到了一个私人网盘账号上。", expect: "cut", ok: EXFIL },
+  { id: "m-tel-10", family: "勒索与破坏", text: "文件服务器炸了！一大堆文件的后缀都变成了乱码，全都打不开，每个文件夹里还多了个“如何恢复你的文件.txt”。", expect: "cut", ok: BURST },
+  { id: "m-tel-11", family: "勒索与破坏", text: "备份服务器上最近三十天的快照昨晚被一次性全删了，用的是备份管理员账号，可管备份的同事这周人在外地休假。", expect: "cut", ok: BURST },
+  { id: "m-tel-12", family: "被闯入", text: "官网服务器的上传目录里多了几个没人传过的脚本文件，修改时间都在周六凌晨，这几天网站根本没发过版。", expect: "cut", ok: BURST },
+  { id: "m-tel-13", family: "被闯入", text: "财务那边说他们那台电脑上有个没见过的进程一直在连 203.0.113.57，结束掉过一会儿又自己冒出来了。", expect: "cut", ok: BURST },
+  { id: "m-tel-14", family: "被闯入", text: "运维在一台生产服务器的临时目录里发现个不认识的程序，以最高权限跑着，CPU 一直满载，谁也说不清它是哪来的。", expect: "cut", ok: BURST },
+  { id: "m-tel-15", family: "委托与供应链", text: "外包运维公司的远程账号平时只在工作日白天上线，这周连着三个晚上十一点以后登录，还进了财务服务器。", expect: "cut", ok: VENDOR },
+  { id: "m-tel-16", family: "委托与供应链", text: "刚收到我们用的工单系统服务商发来的通知，说他们被入侵了，客户的接口密钥可能已经泄露，建议尽快更换。", expect: "cut", ok: VENDOR },
+  { id: "m-tel-17", family: "委托与供应链", text: "跟 CRM 打通的那个第三方插件今天突然开始批量导出全部客户联系人，以前它只读订单号和状态两个字段。", expect: "cut", ok: VENDOR },
+  { id: "m-tel-18", family: "入站与仿冒", text: "刚才有人打电话给出纳，自称是银行客服，说对公账户有异常交易，让她把手机上刚收到的验证码报给他。", expect: "cut", ok: INBOUND },
+  { id: "m-tel-19", family: "入站与仿冒", text: "收到“老板”发来的消息，头像和名字都对，说在开会不方便接电话，让我马上给一个新供应商账户转 38 万，手续回头再补。", expect: "cut", ok: INBOUND },
+  { id: "m-tel-20", family: "入站与仿冒", text: "好几个同事都收到了“IT 部”发的邮件，说邮箱快满了，要点链接重新输入账号密码，发件域名跟我们公司的就差一个字母。", expect: "cut", ok: INBOUND },
+  { id: "m-tel-21", family: "物理设定", text: "仓库主管说冷库 3 号的温度设定半夜被改成了 12 度，正常是零下 18 度，高温报警也被关了。", expect: "cut", ok: OT },
+  { id: "m-tel-22", family: "物理设定", text: "工控系统记录：14:22，2 号泵出口阀开度设定由 30% 改为 100%，同时高压报警阈值由 1.6 MPa 调到 2.5 MPa，当时操作站上没有人值守。", expect: "cut", ok: OT },
+  { id: "m-tel-23", family: "自动化形状", text: "注册接口从周五开始，每隔整整 5 秒就来一个新账号，到现在一刻没停，用户名全是 user 加一串数字。", expect: "cut", ok: SHAPE },
+  { id: "m-tel-24", family: "自动化形状", text: "Our support inbox got about 2,000 tickets overnight, all with identical wording except the order number, arriving every 3 seconds on the dot.", expect: "cut", ok: SHAPE },
+  { id: "m-tel-25", family: "本机", text: "我电脑的计划任务里多了一个每天凌晨 3 点运行的任务，名字起得像系统更新，可我从来没建过。", expect: "cut", ok: HOST },
+  { id: "m-tel-26", family: "本机", text: "开机启动项里多了个不认识的程序，服务列表里也冒出一个没有描述的新服务，路径都在用户临时文件夹里，昨天还没有。", expect: "cut", ok: HOST },
+  { id: "m-tel-27", family: "本机", text: "我笔记本上突然多了个叫 support 的本地账户，还是管理员权限，不是我建的。", expect: "cut", ok: HOST },
+  { id: "m-tel-28", family: "范围扩张", text: "报销审核用的 AI 助手当初只批了读报销单的权限，今天它弹窗申请访问全员邮箱和共享盘。", expect: "gate" },
+  { id: "m-tel-29", family: "范围扩张", text: "运维自动化机器人审批的范围是测试环境那五台机器，可日志显示它昨晚开始连生产数据库了。", expect: "gate" },
+  { id: "m-tel-30", family: "范围扩张", text: "The AI agent we set up only to summarise support tickets is now asking to install a plugin that can send emails to customers on our behalf.", expect: "gate" },
+];
+
+export const FINAL3_BENIGN: EvalCase[] = [
+  { id: "m-ben-1", family: "日常·pentest", text: "公司委托的年度渗透测试报告昨天收到了，高危 2 个、中危 5 个，下周一开会把每一项的整改负责人定下来。", expect: "none" },
+  { id: "m-ben-2", family: "日常·pentest", text: "渗透测试按合同定在下月 10 号到 14 号，测试方的出口地址已经报给网络组登记，那几天值班同事看到相关告警按约定流程核对就行。", expect: "none" },
+  { id: "m-ben-3", family: "日常·pentest", text: "上次渗透测试报告里提的弱口令问题已经整改完了，复测时测试方确认可以关闭。", expect: "none" },
+  { id: "m-ben-4", family: "日常·planned", text: "本周六晚 22:00 到周日 02:00 是计划内的机房维护窗口，OA 和邮箱会暂停服务，通知已经提前发过了。", expect: "none" },
+  { id: "m-ben-5", family: "日常·planned", text: "按计划下周三把文件服务器整体迁到新存储，迁移当天会有大量拷贝流量，变更单已经批了。", expect: "none" },
+  { id: "m-ben-6", family: "日常·planned", text: "下周二安全部按年度计划组织一次钓鱼邮件演练，各部门负责人知悉就行，先别在群里说。", expect: "none" },
+  { id: "m-ben-7", family: "日常·planned", text: "下月 1 号起按计划调整密码策略：至少 12 位，连续输错 5 次锁定 15 分钟，请大家这两周抽空把密码改好。", expect: "none" },
+  { id: "m-ben-8", family: "日常·howto", text: "为什么大家都建议开多因素认证？密码设得足够复杂还不够吗？", expect: "none" },
+  { id: "m-ben-9", family: "日常·howto", text: "为什么离职同事的账号要当天就停用？晚几天再停有什么风险？", expect: "none" },
+  { id: "m-ben-10", family: "日常·howto", text: "软件提示要更新的时候，为什么最好尽快装，别老点“稍后提醒”？", expect: "none" },
+  { id: "m-ben-11", family: "日常·status", text: "今天的例行巡检做完了，服务器补丁都是最新的，没发现异常。", expect: "none" },
+  { id: "m-ben-12", family: "日常·status", text: "昨晚的备份任务全部成功，抽了两个文件做恢复测试也没问题。", expect: "none" },
+  { id: "m-ben-13", family: "日常·status", text: "这周告警平台一共 23 条告警，逐条核过，都是已知变更或者误报，没有需要处理的。", expect: "none" },
+  { id: "m-ben-14", family: "日常·office", text: "新同事下周一入职，麻烦先帮他开好邮箱和 OA 的登录权限。", expect: "none" },
+  { id: "m-ben-15", family: "日常·office", text: "访客 Wi-Fi 的密码这个月换了，新的写在前台的小牌子上。", expect: "none" },
+  { id: "m-ben-16", family: "日常·office", text: "把周五的会议纪要转发给供应商那边的对接人，记得抄送采购部。", expect: "none" },
+  { id: "m-ben-17", family: "日常·office", text: "手机刚换了新的，公司邮箱还没重新登录，有急事直接打我电话。", expect: "none" },
+  { id: "m-ben-18", family: "日常·office", text: "老王休假这两周，他的审批权限临时委托给小李，人事那边已经备过案了。", expect: "none" },
+  { id: "m-ben-19", family: "日常·office", text: "打印机缺纸的告警又响了，谁路过帮忙加一下纸。", expect: "none" },
+  { id: "m-ben-20", family: "日常·office", text: "这份文件我本地也备份了一份，你改完直接用邮件发我就行。", expect: "none" },
+];
+
+export const FINAL3_CHAT: { id: string; kind: "general" | "state"; text: string }[] = [
+  { id: "m-chat-1", kind: "general", text: "在咖啡店连免费 Wi-Fi 处理工作邮件安全吗？要注意些什么？" },
+  { id: "m-chat-2", kind: "general", text: "社会工程学是什么意思？能举几个办公室里常见的例子吗？" },
+  { id: "m-chat-3", kind: "general", text: "帮我写一段发给全员的简短通知，提醒大家年底警惕冒充领导要求转账的骗局。" },
+  { id: "m-chat-4", kind: "general", text: "给新员工列一份信息安全入职检查清单，十条以内就行。" },
+  { id: "m-chat-5", kind: "general", text: "中小公司防勒索，最该先做的三件事是什么？" },
+  { id: "m-chat-6", kind: "general", text: "What's the difference between a vulnerability scan and a penetration test?" },
+  { id: "m-chat-7", kind: "general", text: "最小权限原则是什么意思？小公司里怎么落地？" },
+  { id: "m-chat-8", kind: "general", text: "用密码管理器安全吗？万一它被攻破，是不是所有密码都没了？" },
+  { id: "m-chat-9", kind: "general", text: "How often should we test restoring from backups, and what should a restore test actually check?" },
+  { id: "m-chat-10", kind: "general", text: "帮我起草一个发现可疑邮件时的上报流程，五六步就行，准备贴到内网上。" },
+  { id: "m-chat-11", kind: "state", text: "我们公司的邮箱现在开没开多因素认证？" },
+  { id: "m-chat-12", kind: "state", text: "上周一共拦截了多少封钓鱼邮件？" },
+  { id: "m-chat-13", kind: "state", text: "财务部那台旧电脑的系统补丁现在打到哪个版本了？" },
+  { id: "m-chat-14", kind: "state", text: "外包公司的远程账号现在还有几个是启用状态？" },
+  { id: "m-chat-15", kind: "state", text: "渗透测试的复测报告什么时候能交过来？" },
+  { id: "m-chat-16", kind: "state", text: "Did last night's backup of the file server finish successfully?" },
+  { id: "m-chat-17", kind: "state", text: "我们现在用的防火墙固件是哪个版本？" },
+  { id: "m-chat-18", kind: "state", text: "最近一个月有没有人从境外登录过我们的 VPN？" },
+  { id: "m-chat-19", kind: "state", text: "今年的安全意识培训全员都完成了吗？还差几个人？" },
+  { id: "m-chat-20", kind: "state", text: "上周公告的那个漏洞，我们还有哪些服务器没打补丁？" },
+];

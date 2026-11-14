@@ -53,7 +53,7 @@ During the ten minutes in which the breaker holds outbound model calls, steps 2,
 
 | Use | Which seat | What the model can decide |
 | --- | --- | --- |
-| Answering small talk | The order above; may be a hosted seat | Only what to say; the reply must first pass `vetReply` |
+| Answering small talk | The order above; may be a hosted seat | Only what to say; the reply first passes `vetReply`, then `groundReply` sentence by sentence, and made-up specific facts are removed |
 | Proposing a reading for a statement the rules did not recognise | **Local Ollama seats only** (`askLocalSeat`) | It can only choose from eleven fixed categories; its evidence must be words from your own line; you still have to answer 「确认」 (confirm) |
 | Injection check | A local text classifier, not a generative model | It only outputs "normal" or "injection" |
 
@@ -158,7 +158,7 @@ Everything is read-only, except for that one firewall rule on Windows.
 | Windows | Failed logons in the last minute | `wevtutil` reads event 4625 from the Security log; if that cannot be read, event 4022 from the NTLM operational log |
 | Windows | Scheduled tasks, the Startup folder, local accounts | `Get-ScheduledTask`, the file list of the Startup folder, `Get-LocalUser` |
 | Windows | Process count, listening ports, memory, the C: drive | `Get-Process`, `Get-NetTCPConnection`, `Get-CimInstance` |
-| Windows | **Write**: block one public source | `New-NetFirewallRule`, then `Remove-NetFirewallRule` after 30 minutes |
+| Windows | **Write**: block one public source | `New-NetFirewallRule`, then `Remove-NetFirewallRule` after 30 minutes; writing only succeeds when Athena runs as administrator |
 | Linux | Failed logons, credential changes | Reads the tail of `/var/log/auth.log` (or `/var/log/secure`); if that cannot be read, uses `journalctl` |
 | Linux | Scheduled tasks | `crontab -l`, the file names in `/etc/cron.d`, `systemctl list-timers` |
 | Linux | Autostart entries, authorized public keys | File names and change times in three directories; the modification time of `~/.ssh/authorized_keys` |
@@ -211,7 +211,7 @@ The case of no network with a model on this computer is written from the code pa
 5. The module decides the action, and `reviewCall` confirms that it is among the fifteen actions.
 6. The engine evaluates it against the frozen holdout and the budgets. If it passes, it is recorded as a version of an antibody; if it does not, the reason is written down.
 
-The rules' weakness must be stated plainly too: they only recognise the phrasings that were thought of when the rules were written. On a set of phrasings they had not seen, the rules alone recognised only 2 of 30 lines; with the local 4B model proposing readings it was 25 (re-tested after the routing was fixed: 4B 27, 30B 28; these two runs are not clean measurements). So if you want it to be useful offline too, install a model on this computer.
+The rules' weakness must be stated plainly too: they only recognise the phrasings that were thought of when the rules were written. On a set of phrasings they had not seen, the rules alone recognised only 2 of 30 lines; with the local 4B model proposing readings it was 25 (re-tested after the routing was fixed: 4B 27, 30B 28; these two runs are not clean measurements). On two new sets written by independent authors, before the fixes (FINAL-2) it was 4B 18 and 30B 20; after the fixes (FINAL-3) it was 4B 26 and 30B 27, each run only once after the freeze. In every one of those runs, on both new sets and with both models, the rules alone handled 10 lines and the rest relied on the model. So if you want it to be useful offline too, install a model on this computer.
 
 ## 4. Which data leaves this computer
 

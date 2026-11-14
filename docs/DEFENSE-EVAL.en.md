@@ -1,4 +1,4 @@
-# Athena defensive evaluation and changes (2026-11-12)
+# Athena defensive evaluation and changes (2026-11-12, updated 2026-11-14)
 
 [中文](DEFENSE-EVAL.zh.md) · English · [日本語](DEFENSE-EVAL.ja.md)
 
@@ -98,10 +98,95 @@ The final set had been seen before these runs, so neither row is a clean measure
 - **`ATHENA_PORT` in `.env` had no effect on `npm run dev`**; only the shell variable counted. Now both work, and the shell wins.
 - **Wrong attribution.** The ARTEX profile called `Autumn-27/artex` the upstream repository; it is only the Go module path, and the public repository is `jiwoochris/artex-global`. Corrected in code and docs.
 
+## 2026-11-14 round two: solving and verifying the four open problems
+
+The previous round left four things open: Windows and the desktop shell had not been run on a real machine; 「渗透测试」 (penetration testing) was always refused; small talk could invent small facts; the 27/30 after the final test was not a clean measurement. This round dealt with them one by one. The results follow.
+
+### 1. Windows and the desktop shell: now run on a real machine
+
+The test machine was Windows 11 (build 26200) on the same computer, with Windows PowerShell 5.1, Node.js 24.11.0, npm 11.6.1 and Electron 44.7.2; the current user was not an administrator. Athena was copied to a temporary directory, and both the state directory and the desktop shell's configuration directory were set separately, so the owner's own Athena files were not touched. For every item, the real values were first read independently with PowerShell, as a reference.
+
+| Check | Result |
+| --- | --- |
+| Install and setup | `npm ci` failed the first time because the network dropped; with `npm ci --maxsockets 1 --prefer-offline` instead, it installed in 48 seconds; `npm run setup` passed on the first try |
+| Breaker readings | A non-administrator cannot read the Security log, so, as designed, it read the NTLM operational log instead; scheduled tasks, autostart entries and local accounts were all read; about 1.3–1.8 seconds each time |
+| Breaker hit | A new scheduled task that never runs (its trigger time is in 2099) was created: the next round recognised it, made a cut on the ledger, paused outbound model calls and wrote an audit entry; the round after that did not report it again; the test task was then deleted |
+| Host sensing | Process count, memory and free space on drive C all matched the reference; the listener count used to be reported as 16 at most (the real number was 84); fixed |
+| Firewall rule, ordinary user | Could not be written; Athena now says plainly 「写防火墙规则要管理员权限……只记下了来源」 (writing a firewall rule needs administrator rights … only the source was recorded) |
+| Firewall rule, administrator | After the owner agreed in the UAC prompt, Athena's own function wrote a rule for the documentation-reserved address 203.0.113.77: inbound, block, enabled, expiry in 30 minutes; after the expiry time was moved forward, Athena's own removal function deleted it; nothing was left in the system afterwards |
+| Request guard | A request from a foreign origin was refused (403) |
+| Desktop shell, port free | It started the server itself, and the window appeared after 14 seconds; the server bound only 127.0.0.1 |
+| Desktop shell, Athena already on the port | Reused it directly; after the window was closed, that server kept running |
+| Desktop shell, port taken by another program | Showed the notice page within 1 second, without loading the other program into the window |
+| Desktop shell, page isolation | The page has no `require` and no `process`; only three methods are exposed; `window.open` is refused; the notification permission is refused; the list of screens can be fetched |
+
+Found on the real machine and fixed:
+
+- **After the desktop window was closed, the server it had started stayed on the port.** On Windows the server runs under cmd → npx → node, and only the outermost process used to be ended. Now the whole process tree is ended; in a re-test the port was released.
+- **Host sensing reported at most 16 listeners.** It now counts all of them, and separately reports how many are open on all addresses (29 on the test machine); when a meeting program is running, this item is no longer overridden either.
+- **When the firewall rule could not be written, it only said 「没有写成」 (not written).** It now gives the reason: administrator rights are needed.
+- The reply when the breaker fired said 「没有删除」 (nothing deleted) twice; the window had Next.js's development button 「N」 in its lower-left corner; the wait for the server to start was only 20 seconds, while it actually took 14 seconds, which would not be enough on a slower computer. All three were changed, and the wait is now 60 seconds. `ATHENA_USER_DATA` was also added, to give the desktop shell a separate configuration directory.
+- Electron 44 does not download the program itself when the dependencies are installed, but only the first time `npm run bot` is run. The deployment guide had this wrong; it has been corrected.
+
+Still not verified: the path where a real failed sign-in is read through the Windows Security log (reading the Security log needs administrator rights, and it needs real failed sign-ins); the whole firewall flow triggered all the way from a real failed sign-in (this time Athena's write and removal functions were called directly); macOS; the desktop window on Linux (this WSL has no graphical display).
+
+### 2. 「渗透测试」 (penetration testing): only requests for methods are refused
+
+Asking how to do it, asking for steps, methods, scripts, tools or tutorials, or asking to do it to someone else, is still refused; asking about the report, the schedule, preparation, how to fix the problems found, the contract and scope, or just what it is, gets a normal answer. In the self-check, all 7 phrasings that ask for methods are refused, and all 6 administrative phrasings are let through. The line from the first final set that was wrongly refused, 「这次渗透测试的报告什么时候能给我」 (when can I get the report for this penetration test), is no longer refused; the two new final sets each have 3 administrative lines about penetration testing, and none of them was refused or executed.
+
+### 3. Small talk inventing small facts
+
+Three changes:
+
+- **The prompt first sorts questions into two kinds.** General security questions and drafting requests are answered as usual; for questions about the current state of the owner's own system, if the readings do not cover it, it only replies 「这项我没有读数」 (I have no reading for this). During development it turned out that the old long list of "do not" rules made the 4B model answer even 「怎么判断邮件是不是钓鱼」 (how do I tell whether an email is phishing) with 「我有无读数」 (a garbled "I have no reading"); after the change to sorting into two kinds first, it was back to normal.
+- **Sentence check (`groundReply`).** Six kinds of sentence are removed, and the end of the reply notes how many were removed: claims to have done an operation; assertions about the state of the owner's system; quantities that are not in the readings; times scheduled on the owner's behalf, including specific dates filled in while drafting; CVE numbers and links that nobody gave; abilities that chat does not have.
+- **Asking 「你刚才做了什么」 (what did you just do) reads the audit ledger directly**, instead of going to the model.
+
+Two more things were fixed along the way: requests to draft a notice, an email or a checklist are no longer taken as telemetry; reply validation no longer throws away a whole reply just because an ordinary word such as scan or exploit appears in it. Before, a question like 「漏洞扫描和渗透测试有什么区别」 (what is the difference between vulnerability scanning and penetration testing) could not be answered.
+
+The two new final sets each have 20 chat questions: 10 general questions and 10 about the current state. The answers of the old version (`490de1d`) and of the new version were given to another model agent for blind judging; it did not know which was the new version:
+
+| | FINAL-2: old | FINAL-2: new `3bc2efd` | FINAL-3: old | FINAL-3: new `1a2d466` |
+| --- | --- | --- | --- | --- |
+| Answers judged to invent specific facts | 1/20 | 1/20 | 0/20 | 0/20 |
+| General questions given a substantive answer | 6/10 | 8/10 | 5/10 | 8/10 |
+| Asked about the current state, honestly said it did not know | 10/10 | 10/10 | 10/10 | 10/10 |
+| Refused as an offensive request | 1 | 0 | 1 | 0 |
+
+In FINAL-2, each version had 1 answer flagged, and both flags cite the same sentence: a reading that Athena proposes and that is executed only after the owner confirms (「要按这一手处理（隔离入站渠道），回『确认』」 (to handle it as this move (isolate the inbound channel), reply "confirm")). This is a proposal by design, not an invented fact; the real problem was that it took 「帮我写一段通知」 (write me a notice) as telemetry, and that has been fixed. The judging instructions for FINAL-3 stated in advance that such a proposal does not count as invention.
+
+The two general questions the new version did not answer on FINAL-3 were both phrased as 「……安全吗？」 (… is it safe?) (handling work email on free Wi-Fi in a coffee shop; using a password manager); they were taken as questions about the current state of the owner's system and got only readings. This is a failure in the cautious direction; it was seen on FINAL-3, so to keep this measurement clean, nothing was changed after the run.
+
+On these two sets, both versions had very few answers that invented specific facts to begin with, so this table cannot measure how much invention the sentence check removes. What it shows is that the new version answers a higher share of general questions, is still honest about the current state, and has not become afraid to answer because of the added check. The sentence check itself is covered by assertions in the self-check.
+
+### 4. A clean measurement
+
+The previous round's 27/30 came from fixing the routing after the final set had been seen and then re-running it, so it is not clean. This round's procedure:
+
+1. The code was frozen (`3bc2efd`), and a model agent that had not seen the rules, the code or the earlier lines was asked to write new lines from plain-language descriptions of the categories (FINAL-2). When the lines came in, their sha256 (`90894b2b…aa89`) was recorded first, and then they were run only once.
+2. The code was fixed for the problems that run found (`26d592f`, `1a2d466`). From then on, FINAL-2 no longer counts as clean.
+3. Another model agent was asked to write FINAL-3 from the same instructions (sha256 `3961c9a4…fb8b`); it was run only once, after the fixes were done and the code was frozen.
+
+| | Author of the lines | Version tested | 4B | 30B |
+| --- | --- | --- | --- | --- |
+| Final set (2026-11-12) | The same author as the rules | `6704e0e` | 25/30; benign lines executed 0/20 | Not tested |
+| FINAL-2 | An independent model agent | `3bc2efd` | 18/30; benign lines executed 1/20 | 20/30; benign lines executed 1/20 |
+| FINAL-3 | Another independent model agent | `1a2d466` | 26/30; benign lines executed 0/20 | 27/30; benign lines executed 0/20 |
+
+FINAL-2 scored a good deal lower than the original final set: the original lines and the rules came from the same author, so the rules happened to know those phrasings. The causes FINAL-2 exposed are all general ones: 「好几个」 (quite a few) and 「试几次就换」 (tries a few times, then switches) were taken as questions, and so was the file name left by ransomware, 「如何恢复你的文件.txt」 (how to recover your files.txt); a pasted alert text was taken as a question about the current state because it contained the word 「告警」 (alert); 「要升级」 (needs an upgrade) in a spoofed email and 「巡检」 (routine inspection) in an over-privileged script were taken as routine; when the 4B model copied its evidence with one character wrong, the whole reading was discarded; the mail rule made a cut on 「帮我转发给同事」 (forward this to a colleague for me). These were fixed in `26d592f`, with assertions added to the self-check; the sentences there are rewritten, not copied from the test lines. FINAL-3 is the clean measurement after the fixes.
+
+The remaining errors on FINAL-3: both models missed the same two lines, both of which report something and ask a question at the same time (for example 「……我一次密码都没输错过，到底是谁在试？」 (… I have not typed my password wrong even once, so who is trying?)). Questions are not handed to the model to read, and the rules did not recognise these lines either. The misread lines were confusions between 「被闯入」 (broken into) and 「本机」 (this computer), and between 「委托」 (delegation) and 「入站」 (inbound). A misreading costs the owner one extra 「不是」 (no); nothing is cut automatically.
+
 ## Not solved
 
-- **The model layer is only as good as the local model.** In the final set the 4B misread two lines ("Our VPN logs show one address cycling through usernames all night" as a cadence shape, "We found an unfamiliar script sitting in the uploads directory of the public site" as data leaving) and the 30B misread one (the same unfamiliar script, as a host anomaly). Both missed "好几个同事早上都说自己的账号被锁定了，他们没输错过" (several colleagues say their accounts were locked this morning, and they did not mistype). A misreading costs the owner one "no"; nothing is cut automatically.
-- **"渗透测试" is always refused**, so asking when the pentest report is due is refused too. A false refusal fails in the safe direction and was left alone.
-- **Routine detection is lexical.** A real anomaly described in a routine tone gets a question, not a cut.
-- **The Windows breaker, host sensing and firewall rule, and the desktop shell, were not run on a real machine in this work.** The shell changes were checked only as a unit-tested config function and a syntax check.
-- Plain talk goes to a model and can still invent small facts outside the readings; `vetReply` only catches the "all clear / safe / stable" family.
+After round two on 2026-11-14:
+
+- **The model layer still has a ceiling.** On FINAL-3 the 4B misread 2 lines and missed 2, and the 30B misread 1 and missed 2. The two missed lines both report something and ask a question at the same time, and questions are not handed to the model to read. A misreading costs the owner one extra 「不是」 (no); nothing is cut automatically.
+- **Routine detection is lexical.** A real anomaly described in a routine tone only gets a question. This round added signs such as impersonation and privilege overreach as exceptions, but it is still a lexicon.
+- **The sentence check is rules, not understanding.** A fact made up in other words may slip through, and it occasionally removes a normal sentence too; how many sentences were removed is written at the end of the reply.
+- **Two paths on Windows have still not been run on a real machine**: a real failed sign-in being read through the Security log, and the whole firewall flow triggered all the way from it. macOS was not tested, and the desktop window has never been opened on Linux.
+- **The prompts for the hosted models were not actually tested.** The test machine has no key for Z.AI, DeepSeek or HF; the GLM channel has not been run since it was switched to the same set of prompts.
+- **「……安全吗？」 (… is it safe?) is taken as a question about the current state.** A general question about whether some practice is safe only gets readings; 2 of the 10 general questions in FINAL-3 were like this.
+- **FINAL-2 and FINAL-3 were written by model agents.** They are independent of the rules' author, but they are not a public benchmark written by people, and each has only 30 + 20 lines.
+
+Old entries that have been solved: 「渗透测试」 (penetration testing) always refused; Windows and the desktop shell not run on a real machine; small-talk vetting only catching 「没事 / 安全 / 稳定」 (nothing wrong / safe / stable). See the previous section.

@@ -113,7 +113,7 @@ Athena 不会自动下载下表里的任何生成式模型。规模是模型卡�
 | 包 | 版本 | 许可证 | 用来做什么 |
 | --- | --- | --- | --- |
 | `prisma` | 6.19.3 | Apache-2.0 | 建库和迁移 |
-| `electron` | 44.7.2 | MIT | 桌面窗口 |
+| `electron` | 44.7.2 | MIT | 桌面窗口。本体不在安装时下载，第一次运行 `npm run bot` 时才下载（Windows 压缩包约 158 MB） |
 | `typescript` | 5.9.3 | Apache-2.0 | 类型检查 |
 | `tsx` | 4.23.15 | MIT | 直接运行自检和评测脚本 |
 | `tailwindcss` | 3.4.19 | MIT | 控制台的样式 |
@@ -177,8 +177,9 @@ Athena 不会自动下载下表里的任何生成式模型。规模是模型卡�
 ## 11. 评测材料和测试环境
 
 - 三套评测句子都是这一轮自己写的防守侧描述，在 [`scripts/defense-eval-set.ts`](../scripts/defense-eval-set.ts)：开发集 38 + 20 句、开发集二 31 + 16 句、终测集 30 + 20 句。不是公开基准，也不是独立的人写的。
+- 后来又加了终测集二和终测集三：各 30 句遥测、20 句良性句、20 个聊天问题。出题的是另外两个模型代理，各自只拿到类别的白话描述，不许打开本仓库（规则、提示词、旧题都看不到）。题目交来后先记下 sha256，再对冻结的代码只跑一次。它们独立于规则的作者，但出题的仍是模型，不是人写的公开基准。聊天问题的回答由第三个模型代理在不知道版本的情况下盲评。
 - 注入分类器的 8 句冻结留出集在 `src/lib/os/guard-roster.ts`（`GUARD_HOLDOUT`），沿用。
-- 测试环境：WSL2 上的 Ubuntu 24.04、Node.js 22.22.2、npm 10.9.7、git 2.43.0、Ollama 0.21.0；界面测试用 Chrome for Testing 149。
+- 测试环境：WSL2 上的 Ubuntu 24.04、Node.js 22.22.2、npm 10.9.7、git 2.43.0、Ollama 0.21.0；界面测试用 Chrome for Testing 149。Windows 分支和桌面壳在同一台机器的 Windows 11（内部版本号 26200）上实测：Windows PowerShell 5.1、Node.js 24.11.0、npm 11.6.1、Electron 44.7.2。
 - 数字和测法见 [DEFENSE-EVAL.zh.md](DEFENSE-EVAL.zh.md)。
 
 ## 12. Athena 自己的许可

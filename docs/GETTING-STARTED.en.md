@@ -4,17 +4,17 @@
 
 This page is for people who are new to programming. It starts with installing the tools, takes you to talking with Athena in your browser, and then covers the optional local model, the desktop window, updating, resetting and uninstalling. Each step says what to type, what you will see, and what to do if something goes wrong. For how Athena works, see [HANDBOOK.en.md](HANDBOOK.en.md).
 
-What was actually tested: the commands on this page were run from start to finish on Linux (Ubuntu 24.04 on WSL2, Node.js 22.22.2, npm 10.9.7). The replies quoted with ">" in section 7, except the one under "Without a local model", were actually received on a brand-new demo ledger, with the 4B local model. That one, and the two other variants mentioned in the text (the second status line when no model is on duty, and 「本机词表」 when the classifier did not download), are taken from the code and were not actually tested. The Windows and macOS steps use the same commands, but they were not actually run on those two systems in this round.
+What was actually tested: the commands on this page were run from start to finish on Linux (Ubuntu 24.04 on WSL2, Node.js 22.22.2, npm 10.9.7). The replies quoted with ">" in section 7, except the one under "Without a local model", were actually received on a brand-new demo ledger, with the 4B local model. That one, and the two other variants mentioned in the text (the second status line when no model is on duty, and 「本机词表」 when the classifier did not download), are taken from the code and were not actually tested. The commands were also actually run on Windows 11 (Node.js 24.11.0, npm 11.6.1, PowerShell 5.1): installing, `npm run setup`, starting, the breaker, host sensing, the firewall rule and the desktop window were all verified; for the results, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md). Nothing was actually run on macOS.
 
 ## 0. Know these things first
 
 - Once installed, Athena runs only on your computer. Its web address is `http://127.0.0.1:3030`, and only this computer itself can open it.
 - The interface, the buttons and Athena's replies are all in Chinese. You can type in Chinese, English or Japanese (see the end of section 7).
-- It does not change your computer. A 「落刀」 (cut) in the chat only records one defensive action in the demo ledger (a database file on this computer). Only three things really touch the computer: a few system readings, taken read-only; a 10-minute pause on outbound model calls after the breaker fires; and, on Windows, an inbound block rule that the breaker may write and that is removed automatically after 30 minutes.
+- It does not change your computer. A 「落刀」 (cut) in the chat only records one defensive action in the demo ledger (a database file on this computer). Only three things really touch the computer: a few system readings, taken read-only; a 10-minute pause on outbound model calls after the breaker fires; and, on Windows, an inbound block rule that the breaker may write and that is removed automatically after 30 minutes (writing it only succeeds when Athena is run as administrator).
 - It works without a large model; installing a local model makes it much more useful (section 8).
 - You need:
   - Windows 10/11, macOS or Linux;
-  - about 2 GB of free disk space (about 1.3 GB for the installed dependencies, about 300 MB for the injection classifier; a local model is extra);
+  - about 2.5 GB of free disk space (about 1.2–1.3 GB for the installed dependencies, about 300 MB for the injection classifier, about 370 MB for Electron if you use the desktop window; a local model is extra);
   - at least 8 GB of memory is recommended (on the test machine the server process uses about 1.6 GB);
   - internet access during the first install.
 
@@ -73,7 +73,7 @@ All the commands from here on must be run in this folder.
 npm install
 ```
 
-- It downloads about 247 packages, takes about 1.3 GB once installed, and usually needs a few minutes. Along the way it also downloads Electron for the desktop window and the Prisma engine for the database.
+- It downloads about 247 packages, takes about 1.2–1.3 GB once installed, and usually needs a few minutes. Along the way it also downloads the Prisma engine for the database. Electron, for the desktop window, is not downloaded in this step; it is downloaded the first time you run `npm run bot`.
 - If no red `ERR!` appears at the end, it succeeded. Yellow `WARN` lines can be ignored.
 - If it fails, first run it again unchanged; if it still fails, see section 11.
 
@@ -307,7 +307,7 @@ ATHENA_LIGHT_MODEL=qwen3:4b-instruct-2507-q4_K_M
 npm run bot
 ```
 
-This opens an Athena window, with an icon in the system tray. If the server is not running, it starts it by itself. In this round, the desktop window was not actually opened and tested.
+The first time you run it, it first downloads Electron (about 158 MB compressed, about 370 MB unpacked), and the terminal shows `Downloading Electron binary...`. Then it opens an Athena window, with an icon in the system tray. If the server is not running, it starts it by itself and waits up to 60 seconds for it; when you close the window, the server it started is stopped too, and a server you started separately is not affected. If the port is taken by another program, the window shows only a page of explanation. These were actually verified on Windows 11; the desktop window has not actually been opened on Linux or macOS.
 
 ## 10. Everyday tasks
 
@@ -329,7 +329,7 @@ This opens an Athena window, with an icon in the system tray. If the server is n
 | Running `npm` in PowerShell says that running scripts is disabled | PowerShell's execution policy blocks npm's scripts | Run the same commands in "Command Prompt" instead (search for cmd in the Start menu); or run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in PowerShell, then reopen it |
 | `npm install` shows `ECONNRESET` or `ETIMEDOUT` | The network dropped or is too slow | Run it again; or use `npm install --maxsockets 1` to download one package at a time |
 | During install, a message says downloading the Prisma engine failed (the address contains `binaries.prisma.sh`) | Prisma's download server cannot be reached | Try again on another network; if your company network needs a proxy, set `HTTPS_PROXY` first. For an advanced fix on Linux, see the end of this section |
-| Electron fails to download during install | Electron's download address cannot be reached | Try again on another network. If it fails, the whole `npm install` fails |
+| The first `npm run bot` says `Electron failed to install correctly` | The network dropped while Electron was downloading | Switch to another network, run `node node_modules/electron/install.js`, then `npm run bot` |
 | `npm run setup` says `"prisma" is not installed` | The dependencies are not installed yet | Run `npm install` first |
 | `address already in use` | The port is taken by another program | Change the port in `.env` as described in section 6 |
 | The browser shows only one line: `{"error":"这个地址不是本机回环名……"}` (this address is not a local loopback name…) | The page was opened with an address other than `127.0.0.1` or `localhost` | Open it with http://127.0.0.1:3030 |
@@ -360,7 +360,7 @@ cd ../../..
 npm run setup
 ```
 
-The two values that `sha256sum` prints must match those in the two `.sha256` files; if they do not, delete the files and download them again. `H` is the engine version that matches Prisma 6.19.3; `debian-openssl-3.0.x` is for systems that use OpenSSL 3, such as Ubuntu 22.04 and later. For other systems, see Prisma's official documentation. Installing this way skips all install scripts, so Electron is not downloaded either and `npm run bot` does not work; using Athena in the browser is not affected.
+The two values that `sha256sum` prints must match those in the two `.sha256` files; if they do not, delete the files and download them again. `H` is the engine version that matches Prisma 6.19.3; `debian-openssl-3.0.x` is for systems that use OpenSSL 3, such as Ubuntu 22.04 and later. For other systems, see Prisma's official documentation. Installing this way skips all install scripts; Electron is only downloaded the first time you run `npm run bot` anyway, so it is not affected.
 
 ## 12. Safety reminders
 
