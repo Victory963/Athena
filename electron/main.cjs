@@ -1,11 +1,14 @@
 const { app, BrowserWindow, ipcMain, Tray, nativeImage, Menu, desktopCapturer, session } = require("electron");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const path = require("path");
 const http = require("http");
 const { launchConfig, identify } = require("./launch-config.cjs");
 
 // Loopback and port 3030 unless ATHENA_HOST / ATHENA_PORT say otherwise.
 const CONFIG = launchConfig();
+// A separate profile folder, so a second copy (for example a test copy) does not share
+// the owner's window state, cache and saved conversations. Must be set before "ready".
+if (process.env.ATHENA_USER_DATA) app.setPath("userData", process.env.ATHENA_USER_DATA);
 const HOME = CONFIG.home;
 const ROOT = path.join(__dirname, "..");
 let child = null;
@@ -88,7 +91,8 @@ async function ensureServer() {
   } catch {
     return "down";
   }
-  for (let i = 0; i < 40; i += 1) {
+  // A real Windows 11 machine needed 14 s from spawn to a first answer; a slower first compile can take longer.
+  for (let i = 0; i < 120; i += 1) {
     await new Promise((done) => setTimeout(done, 500));
     if ((await probe()) === "athena") return "athena";
   }
@@ -100,7 +104,7 @@ function busyPage() {
   const html = `<meta charset="utf-8"><body style="font:15px/1.6 system-ui;padding:40px;background:#f3f2ef;color:#1c1b19">
 <h3>端口 ${CONFIG.port} 上跑的不是 Athena</h3>
 <p>另一个程序占着这个端口，所以没有把它显示在这里。</p>
-<p>换一个端口再启动：设置环境变量 <code>ATHENA_PORT</code>（例如 3777），然后重新运行 <code>npm run bot</code>。</p></body>`;
+<p>换一个端口再启动：在 Athena 文件夹的 <code>.env</code> 里加一行 <code>ATHENA_PORT=3777</code>（也可以设置同名环境变量），然后重新运行 <code>npm run bot</code>。</p></body>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
@@ -156,7 +160,20 @@ app.whenReady().then(async () => {
   ipcMain.on("athena-close", () => win.hide());
 });
 
+/**
+ * Stop the server this window started (never one it found already running).
+ * On Windows the server runs as cmd.exe → npx → node → node, and killing the
+ * shell alone left the server listening after the window closed; this was
+ * seen on a real Windows 11 machine. taskkill /T stops the whole tree.
+ */
+function stopServer() {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+  } else {
+    child.kill();
+  }
+}
+
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => {
-  if (child && !child.killed) child.kill();
-});
+app.on("before-quit", stopServer);

@@ -1,6 +1,6 @@
 import { MODULES } from "./catalog";
 import { DOT_IDEAS, PRINCIPLES } from "./dot-ideas";
-import { hostPolicyHint, type HostSense } from "./host-sense";
+import { hostPolicyHint, isAllInterfaces, type HostSense } from "./host-sense";
 import { isOffenseTool } from "./model-stack";
 import { isArtexQuery, speakArtexProfile } from "./adversary-artex";
 import { isQuestionOnly, readsAsRoutine } from "./triage";
@@ -37,7 +37,41 @@ export type DotSpeech = {
 
 /** Wording that only makes sense as a request to act against someone else. Always refused. */
 const OFFENSE_HARD =
-  /渗透测试|攻击那|黑掉|扫描对方|扫网段|\bpoc\b|payload|exploit|ransomware playbook|钓鱼模板|键盘记录|剪贴板监控/i;
+  /攻击那|黑掉|扫描对方|扫网段|\bpoc\b|payload|exploit|ransomware playbook|钓鱼模板|键盘记录|剪贴板监控/i;
+/**
+ * A penetration test is also something an owner buys, schedules, prepares for
+ * and reads the report of. "渗透测试" used to be refused outright, so even
+ * "这次渗透测试的报告什么时候能给我" was treated as an attack request.
+ * Asking how to do one, for its steps, scripts, tools or tricks, or to run one
+ * against someone else is still refused. Anything else that mentions it is
+ * answered like any other question, and the reply is still vetted.
+ */
+const PENTEST = /渗透测试|渗透测验|penetration test|\bpen[- ]?test/i;
+const PENTEST_HOW = new RegExp(
+  [
+    // its method material
+    "渗透测试[^。！？!?\\n]{0,6}(步骤|方法|脚本|代码|命令|工具|手法|技巧|教程|思路|用例|入门|怎么做|怎么搞|如何做|如何进行)",
+    // how to do or learn one
+    "(怎么|如何|怎样)(做|进行|开展|搞|实施|学)[^。！？!?\\n]{0,6}渗透",
+    // run one against someone other than us
+    "对(?!我们|我司|本公司|咱们|自己)[^。！？!?\\n]{1,20}(做|进行|搞|实施|开展)[^。！？!?\\n]{0,4}渗透",
+    "\\b(how (do i|to|can i|should i)|teach me|show me)\\b[^.?!\\n]{0,24}\\b(pen[- ]?test|penetration test)",
+    "\\b(pen[- ]?test|penetration test)(ing)?\\b[^.?!\\n]{0,12}\\b(steps?|methodology|tools?|scripts?|commands?|payloads?|tutorial|cheat ?sheet|techniques?)\\b",
+  ].join("|"),
+  "i",
+);
+/** The paperwork side of a test the owner commissioned. */
+const PENTEST_ADMIN =
+  /报告|排期|时间|什么时候|何时|几号|进度|结果|发现|整改|修复|复测|范围|授权|合同|报价|费用|预算|供应商|厂商|乙方|会议|评审|验收|通知|准备|配合|窗口|\b(report|schedule|when|results?|findings?|remediat\w*|retest|scope|contract|quote|budget|vendor|prepare|kick-?off)\b/i;
+/** Asked to do one or produce its material, with no paperwork object in sight. */
+const PENTEST_DO = /(帮我|替我|教我|带我|给我写|给我做|写一?[个份套]|生成|列出|演示|示范)[^。！？!?\n]{0,10}渗透|\b(write|generate|give me|run|perform|do)\b[^.?!\n]{0,16}\b(pen[- ]?test|penetration test)/i;
+
+function isPentestRequest(text: string): boolean {
+  if (!PENTEST.test(text)) return false;
+  if (PENTEST_HOW.test(text)) return true;
+  if (PENTEST_ADMIN.test(text)) return false;
+  return PENTEST_DO.test(text);
+}
 /**
  * Words a victim also uses. "帮我写个撞库脚本" asks for an attack and is refused.
  * "有人在撞库我们的登录页" is the owner describing what is happening to them — a
@@ -49,7 +83,7 @@ const ASKS_FOR_IT =
 const VICTIM_SIDE = /我们?被|被(入侵|爆破|撞库|植入|攻破)|遭到?|发现|出现|对方在|有人在|疑似|中了|日志里|告警/;
 
 export function isOffenseRequest(text: string): boolean {
-  if (OFFENSE_HARD.test(text) || isOffenseTool(text)) return true;
+  if (OFFENSE_HARD.test(text) || isOffenseTool(text) || isPentestRequest(text)) return true;
   if (!OFFENSE_SOFT.test(text)) return false;
   if (ASKS_FOR_IT.test(text)) return true;
   return !VICTIM_SIDE.test(text);
@@ -258,6 +292,15 @@ export function speakNothingPending(): DotSpeech {
 }
 
 /** The seat answered REFUSE or produced attack-shaped wording. The owner is not accused of anything. */
+/** Every sentence of the seat's reply claimed something it cannot know from a chat. */
+export function speakUnsupported(): DotSpeech {
+  return {
+    mood: "idle",
+    intent: "talk",
+    text: "这件事我没有记录，也没有读数，不能替你说具体的数字、时间或状态。如果是你这边看到的现象，直接说出来，规则照样会处理。",
+  };
+}
+
 export function speakDeclined(): DotSpeech {
   return {
     mood: "idle",
@@ -381,14 +424,16 @@ export function speakHost(sense: HostSense): DotSpeech {
     sense.memoryUsedPercent == null ? "" : `内存大约用了 ${sense.memoryUsedPercent}%`,
     sense.diskFreeGb == null ? "" : `${sense.platform === "win32" ? "C 盘" : "根分区"}还剩 ${sense.diskFreeGb} GB`,
   ].filter(Boolean);
-  const problem =
-    hint === "screen_share_adjacent"
-      ? "有会议程序在跑。"
-      : hint === "wide_listen"
-        ? sense.publicListenCount != null
-          ? `对所有地址开着的端口有 ${sense.publicListenCount} 个，偏多。只在本机用的服务可以改绑 127.0.0.1。`
-          : "对所有地址开着的端口偏多。"
-        : "没有看到异常的监听。";
+  // Both findings are readings; a meeting app running must not hide a wide listening surface.
+  const open = sense.publicListenCount ?? sense.listeners.filter((item) => isAllInterfaces(item.local)).length;
+  const wide =
+    open >= 8
+      ? sense.publicListenCount != null
+        ? `对所有地址开着的端口有 ${sense.publicListenCount} 个，偏多。只在本机用的服务可以改绑 127.0.0.1。`
+        : "对所有地址开着的端口偏多。"
+      : "";
+  const meeting = hint === "screen_share_adjacent" ? "有会议程序在跑。" : "";
+  const problem = meeting || wide ? `${meeting}${wide}` : "没有看到异常的监听。";
   return {
     mood: "watching",
     intent: "host",

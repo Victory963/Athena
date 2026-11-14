@@ -75,7 +75,10 @@ export async function senseHost(consented: boolean): Promise<HostSense> {
       "$ErrorActionPreference='SilentlyContinue'",
       "$hn = $env:COMPUTERNAME",
       "$pc = (Get-Process | Measure-Object).Count",
-      "$listen = @(Get-NetTCPConnection -State Listen | Select-Object -First 24 LocalAddress,LocalPort)",
+      // Count every listening socket, not just the ones shown: a real machine had 84, and the old capped list reported 16.
+      "$all = @(Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort -Unique)",
+      "$open = @($all | Where-Object { $_.LocalAddress -in '0.0.0.0','::' })",
+      "$listen = @(@($open) + @($all | Where-Object { $_.LocalAddress -notin '0.0.0.0','::' }) | Select-Object -First 24)",
       "$os = Get-CimInstance Win32_OperatingSystem",
       "$mem = if ($os.TotalVisibleMemorySize) { [int](($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) * 100 / $os.TotalVisibleMemorySize) } else { $null }",
       "$disk = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='C:'\"",
@@ -83,7 +86,7 @@ export async function senseHost(consented: boolean): Promise<HostSense> {
       "$apps = @('Zoom','Teams','ms-teams','Slack','Discord')",
       "$meet = @(Get-Process | Where-Object { $apps -contains $_.ProcessName } | Select-Object -ExpandProperty ProcessName -Unique)",
       "$node = [bool](Get-Process -Name node -ErrorAction SilentlyContinue)",
-      "@{ hostname=$hn; processCount=$pc; node=$node; meet=$meet; memory=$mem; diskFreeGb=$free; listen=@($listen | ForEach-Object { @{ local=$_.LocalAddress; port=$_.LocalPort } }) } | ConvertTo-Json -Compress",
+      "@{ hostname=$hn; processCount=$pc; node=$node; meet=$meet; memory=$mem; diskFreeGb=$free; listenTotal=$all.Count; listenOpen=$open.Count; listen=@($listen | ForEach-Object { @{ local=$_.LocalAddress; port=$_.LocalPort } }) } | ConvertTo-Json -Compress",
     ].join("; ");
     const raw = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], 8000);
     const parsed = parseJson(raw) as {
@@ -93,6 +96,8 @@ export async function senseHost(consented: boolean): Promise<HostSense> {
       meet?: string[] | string;
       memory?: number | null;
       diskFreeGb?: number | null;
+      listenTotal?: number;
+      listenOpen?: number;
       listen?: { local?: string; port?: number }[];
     } | null;
     if (!parsed) return { ...base, note: `${base.note} 本机摘要解析失败，没有写入细节。` };
@@ -101,11 +106,14 @@ export async function senseHost(consented: boolean): Promise<HostSense> {
       .filter((item) => item.port > 0 && item.port < 65536)
       .slice(0, 16);
     const meet = Array.isArray(parsed.meet) ? parsed.meet : parsed.meet ? [parsed.meet] : [];
+    const total = Number(parsed.listenTotal);
+    const open = Number(parsed.listenOpen);
     return {
       ...base,
       hostname: String(parsed.hostname ?? "local").slice(0, 64),
       processCount: Number(parsed.processCount ?? 0),
-      listenCount: listeners.length,
+      listenCount: Number.isInteger(total) && total >= 0 ? total : listeners.length,
+      ...(Number.isInteger(open) && open >= 0 ? { publicListenCount: open } : {}),
       listeners,
       meetingApps: meet.map((name) => String(name).slice(0, 32)),
       nodePresent: Boolean(parsed.node),

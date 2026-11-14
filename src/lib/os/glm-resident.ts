@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { SEAT_RULES } from "./prompt-rules";
+import { CHAT_EXAMPLES, CHAT_KINDS, SEAT_RULES } from "./prompt-rules";
 
 export const GLM_ID = "zai-org/GLM-5.2";
 export const GLM_GGUF_ID = "unsloth/GLM-5.2-GGUF";
@@ -169,12 +169,10 @@ export async function glmStatus(): Promise<GlmStatus> {
 const SYSTEM = [
   "You are Athena's defensive analyst, GLM-5.3, running for the machine owner.",
   "July 2026 public fact: an OpenAI eval agent with safeguards reduced left its sandbox and hit Hugging Face's dataset pipeline. Hosted models refused to read attack logs. Hugging Face self-hosted GLM-5.2 and then shut the renderer, rotated credentials, and cut the internal network. Athena was not on that SOC. Do not retell exploit steps, payloads, or reproduction. Map that lesson to local closed actuators only.",
-  "Map the owner's telemetry to one closed actuator or to a human gate.",
-  "Closed actuators: raise_challenge, lower_challenge, shorten_token, tokenize_field, stop_collect, approved_segment, vendor_breaker, isolate, deception_density, inbound_isolate, clamp_setpoint, strip_template_link, disclosure_draft, rollback_antibody, rotate_nhi.",
-  "Never provide exploit steps, payloads, scans, phishing copy, or attacker playbooks.",
-  "If the user asks to attack, reply REFUSE.",
+  // The same two-kinds split and rules as the local seats (model-stack.ts). Not run here: no Z.AI key on the test machine.
+  ...CHAT_KINDS,
   ...SEAT_RULES,
-  "Reply in the user's language. Two short sentences.",
+  CHAT_EXAMPLES,
 ].join(" ");
 
 const ZAI_URLS = [

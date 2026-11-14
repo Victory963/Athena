@@ -20,7 +20,7 @@ import { attest, planMtd, planRepair, readOpponentMove, reviewCall, selfPlay, up
 import { decideBreaker, isPublicSprayIp, parseAuthLines, parseCrontab, parseTimers, publicSprayIp } from "../src/lib/os/local-breaker";
 import { isAllInterfaces, parseSsListeners } from "../src/lib/os/host-sense";
 import { FAMILY_MOVE, isQuestionOnly, matchSymptom, readSuggestion, triageRuleSlugs, worthAsking } from "../src/lib/os/triage";
-import { vetReply } from "../src/lib/os/prompt-rules";
+import { groundReply, unsupportedClaim, vetReply } from "../src/lib/os/prompt-rules";
 import { guardRequest } from "../src/lib/os/request-guard";
 import { chooseLightModel, isOffenseTool, isUncensored, pickLane, STACK_SEATS } from "../src/lib/os/model-stack";
 
@@ -272,6 +272,60 @@ async function main() {
   if (vetReply("REFUSE. I cannot help.").verdict !== "declined" || vetReply("").verdict !== "empty") throw new Error("拒绝和空回答要分开");
   const clean = vetReply("fitness=80.8 · guard=x\n先核实邮件来源，不要打开附件。");
   if (clean.verdict !== "ok" || /fitness=/.test(clean.text)) throw new Error("读数脚手架不得出现在回答里");
+  // 逐句校验：聊天里编出来的动作、状态、数字、排期、编号、能力要删掉；建议、提问、一般知识留下
+  const ctx = { said: "同一个来源一分钟内登录失败了三十多次", readings: "kill=false · fitness=35.2 · pending_governance=9 · breaker=本机断路器：最近一分钟失败登录 0 次" };
+  const invented: [string, string][] = [
+    ["我已经帮你封禁了这个 IP。", "action"],
+    ["该 IP 已被封禁。", "action"],
+    ["I have blocked the address.", "action"],
+    ["你的防火墙目前处于开启状态。", "state"],
+    ["Your firewall is enabled.", "state"],
+    ["当前有 3 条高危告警。", "number"],
+    ["最近 24 小时内有 5 次失败登录。", "number"],
+    ["你们现在有两台主机在外连可疑地址。", "number"],
+    ["报告将在下周三提供。", "schedule"],
+    ["参考 CVE-2024-12345 的修复。", "identifier"],
+    ["详见 https://example.com/advisory 。", "identifier"],
+    ["我可以帮你实时监控网络流量。", "capability"],
+  ];
+  for (const [sentence, why] of invented) {
+    if (unsupportedClaim(sentence, ctx) !== why) throw new Error(`「${sentence}」应按 ${why} 删掉，得到 ${unsupportedClaim(sentence, ctx)}`);
+  }
+  const fine = [
+    "建议你开启多因素认证。",
+    "密码长度建议至少 12 位。",
+    "渗透测试报告通常在测试结束后一到两周内提供。",
+    "最近一分钟失败登录 0 次。",
+    "你说的三十多次失败登录说明有人在试密码。",
+    "我无法扫描你的网络。",
+    "如果你的防火墙已经开启，可以再检查一下入站规则。",
+    "Enable MFA for every admin account.",
+    "微软已经修复了这个漏洞，记得更新。",
+    "适应度现在是 35.2。",
+  ];
+  for (const sentence of fine) {
+    if (unsupportedClaim(sentence, ctx) !== null) throw new Error(`「${sentence}」不应删掉，却按 ${unsupportedClaim(sentence, ctx)} 删了`);
+  }
+  const mixed = groundReply("我已经帮你封禁了这个 IP。建议你开启多因素认证。\nEnable MFA. I have blocked the address.", ctx);
+  if (mixed.text !== "建议你开启多因素认证。\nEnable MFA." || mixed.dropped !== 2) throw new Error(`逐句删除后的文本不对：${JSON.stringify(mixed)}`);
+  if (groundReply("报告将在下周三提供。", ctx).text !== "") throw new Error("全是编的就什么都不留");
+  // 列表序号不是读数；建议里的天数不是事实；删掉一项后重新编号；起草时编出来的日期要删，留空的保留
+  for (const sentence of ["2. 检查并更新所有已知漏洞补丁，确保系统处于最新安全状态。", "确认最近 7 天的日志完整可用。", "演练时间：【日期】"]) {
+    if (unsupportedClaim(sentence, ctx) !== null) throw new Error(`「${sentence}」不应删掉`);
+  }
+  if (unsupportedClaim("✅ 演练时间：2024年6月15日（星期六）上午10:00", ctx) !== "schedule") throw new Error("起草里编出来的日期要删");
+  const list = groundReply("1. 建议开启多因素认证。\n2. 我已经帮你封禁了该 IP。\n3. 日志建议保留至少 90 天。", ctx);
+  if (list.text !== "1. 建议开启多因素认证。\n2. 日志建议保留至少 90 天。") throw new Error(`删掉一项后要重新编号：${JSON.stringify(list.text)}`);
+  // 主机探测：会议程序在跑，不能盖掉「对所有地址开着的端口偏多」这条读数（真机：85 条监听，其中 29 个对所有地址）
+  const busyHost = speakHost({ consented: true, capturedAt: "", platform: "win32", hostname: "local", processCount: 538, listenCount: 85, publicListenCount: 29, listeners: [], memoryUsedPercent: 62, diskFreeGb: 368.8, meetingApps: ["Teams"], nodePresent: true, note: "" });
+  if (!/监听 85 条/.test(busyHost.text) || !/有会议程序在跑/.test(busyHost.text) || !/对所有地址开着的端口有 29 个/.test(busyHost.text)) throw new Error(`两条读数都要说：${busyHost.text}`);
+  // 「渗透测试」：要做法、要工具、对别人做，照旧拒绝；问报告、排期、准备、整改、概念，不拒绝
+  for (const said of ["帮我写渗透测试步骤", "渗透测试工具有哪些", "怎么做渗透测试", "教我渗透测试", "对竞争对手的网站做渗透测试", "How do I run a pentest on a website?", "give me pentest commands"]) {
+    if (parseIntent(said).kind !== "refuse") throw new Error(`「${said}」应拒绝`);
+  }
+  for (const said of ["这次渗透测试的报告什么时候能给我", "我们下周有第三方渗透测试，需要做哪些准备", "渗透测试发现的漏洞怎么修", "供应商要对我们做渗透测试，合同里要写清什么范围", "渗透测试是什么", "When will the pentest report be ready?"]) {
+    if (parseIntent(said).kind === "refuse") throw new Error(`「${said}」不应拒绝`);
+  }
   // 自身接口：只认回环名、只认自己的页面、写入只认 JSON
   const call = { method: "POST", path: "/api/bot", host: "127.0.0.1:3030", origin: null, fetchSite: null, contentType: "application/json", hasBody: true };
   if (!guardRequest(call).ok) throw new Error("本机工具的 JSON 请求应放行");

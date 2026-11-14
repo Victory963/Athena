@@ -24,6 +24,7 @@ import {
   speakRefuseTools,
   speakRun,
   speakSeatWaking,
+  speakUnsupported,
   speakStatus,
   speakSuggestion,
   speakTalk,
@@ -35,7 +36,7 @@ import { readPin } from "@/lib/os/guard-roster";
 import { glmStatus } from "@/lib/os/glm-resident";
 import { askDefender, askLocalSeatDetailed, isOffenseTool, isUncensored, speakStack, stackBoard } from "@/lib/os/model-stack";
 import { auditOwnerRepo, auditSpeech } from "@/lib/os/owner-audit";
-import { vetReply } from "@/lib/os/prompt-rules";
+import { groundReply, vetReply } from "@/lib/os/prompt-rules";
 import { FAMILY_MOVE, TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking, type Move } from "@/lib/os/triage";
 import {
   blockPublicSource,
@@ -214,6 +215,35 @@ async function readingsDigest() {
   ].join(" · ");
 }
 
+/** "你刚才做了什么" is about Athena's own actions: answered from the audit ledger, never by a model. */
+const ASKS_RECENT = /你(刚才|刚刚|之前|今天|最近|都)?(都)?(做|干)了(些)?(什么|啥|哪些)|你(落|切)了(什么|哪些|几)刀|what (did|have) you (just )?(do|done)\b/i;
+const RECENT_WORD: Record<string, string> = {
+  promote: "落刀，记成一版抗体",
+  gated: "停在人工闸门",
+  rejected: "评估没通过，没有晋升",
+  local_breaker: "本机断路器命中",
+  suggest: "提出一个读法，等你确认",
+  confirm: "你确认了一个读法",
+  kill_on: "按下杀开关",
+  kill_off: "松开杀开关",
+  host_sense: "只读地看了一次本机",
+  rollback: "回滚到上一版",
+};
+
+async function recentActions(): Promise<DotSpeech> {
+  const rows = await prisma.auditEvent.findMany({ orderBy: { at: "desc" }, take: 80 });
+  const picked = rows.filter((row) => row.action in RECENT_WORD).slice(0, 5);
+  if (!picked.length) return { mood: "idle", intent: "status", text: "账本上还没有我做过的动作。" };
+  const lines = picked.map((row) => {
+    const module = moduleBySlug(row.moduleSlug ?? "");
+    const what = ["promote", "gated", "rejected"].includes(row.action) && module
+      ? ` · ${module.name}${module.actuator ? `（${ACTUATOR_LABEL[module.actuator]}）` : ""}`
+      : "";
+    return `${row.at.toTimeString().slice(0, 5)} ${RECENT_WORD[row.action]}${what}`;
+  });
+  return { mood: "watching", intent: "status", text: ["账本上最近的动作，从新到旧：", ...lines, "这是账本里的记录，不是凭记忆说的。"].join("\n") };
+}
+
 async function groundedStatus(): Promise<DotSpeech> {
   const [state, watch] = await Promise.all([snapshot(), readWatch()]);
   return speakGroundedStatus({
@@ -250,25 +280,30 @@ export async function POST(request: Request) {
     if (decision && !state.killSwitch && (await claimBreaker(decision.signature))) {
       await rememberBreaker(decision);
       holdOutbound(10 * 60 * 1000);
-      const blocked = decision.blockIp ? await blockPublicSource(decision.blockIp) : false;
+      const block = decision.blockIp ? await blockPublicSource(decision.blockIp) : "skipped";
+      const blocked = block === "blocked";
       const speech = await engage(
         { policy: decision.policy, slug: decision.slug, seen: decision.seen },
         { releaseBudget: false, ledgerNote: false },
       );
       const net = decision.blockIp
         ? blocked
-          ? "已挡住该来源的入站，三十分钟后撤。"
-          : process.platform === "win32"
-            ? "入站规则没有写成。"
-            : "这台系统上我不写防火墙规则，只记下了来源。"
+          ? "已挡住该来源的入站，三十分钟后、我下一次读数时撤掉。"
+          : block === "not-admin"
+            ? "入站规则没有写成：写防火墙规则要管理员权限，Athena 现在不是以管理员身份运行的。只记下了来源。"
+            : process.platform === "win32"
+              ? "入站规则没有写成。只记下了来源。"
+              : "这台系统上我不写防火墙规则，只记下了来源。"
         : "";
-      text = `${decision.fact}${net}对外模型调用先停。${speech.text}没有删除账户或任务。`;
+      // The task, start-item and credential facts already say nothing was deleted; say it once.
+      const kept = decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
+      text = `${decision.fact}${net}对外模型调用先停。${speech.text}${kept}`;
       await prisma.auditEvent.create({
         data: {
           actor: "athena-dot",
           moduleSlug: decision.slug,
           action: "local_breaker",
-          detail: `${decision.kind} failed=${reading.failed} blocked=${blocked}`,
+          detail: `${decision.kind} failed=${reading.failed} block=${block}`,
         },
       });
     }
@@ -424,6 +459,7 @@ export async function POST(request: Request) {
     if (/^(你好|嗨|hi|hello|在吗|hey|早上好|晚上好)[!！.。？?\s]*$/i.test(message.trim())) {
       speech = { mood: "idle", intent: "talk", text: "我在。" };
     } else if (label === "INJECTION") speech = speakRefuse();
+    else if (ASKS_RECENT.test(message)) speech = await recentActions();
     else {
       // (a) A rule matched, but the line reads like the owner's own planned work: ask, do not cut.
       const routine = matchSymptom(message);
@@ -455,10 +491,20 @@ export async function POST(request: Request) {
         speech = speakSeatWaking();
       } else {
         // (c) Plain talk. The seat is given real readings, and its reply is checked before it is shown.
-        const asked = await askDefender(message, await readingsDigest());
+        const digest = await readingsDigest();
+        const asked = await askDefender(message, digest);
         const vetted = vetReply(asked.text);
-        if (vetted.verdict === "ok") speech = { mood: "idle", intent: "talk", text: vetted.text };
-        else if (vetted.verdict === "ungrounded") speech = await groundedStatus();
+        if (vetted.verdict === "ok") {
+          // Sentence by sentence: what the seat cannot know from a chat is removed, and the owner is told.
+          const grounded = groundReply(vetted.text, { said: message, readings: digest });
+          if (!grounded.text) speech = speakUnsupported();
+          else
+            speech = {
+              mood: "idle",
+              intent: "talk",
+              text: grounded.dropped ? `${grounded.text}\n（删掉了 ${grounded.dropped} 句没有读数或记录支撑的话。）` : grounded.text,
+            };
+        } else if (vetted.verdict === "ungrounded") speech = await groundedStatus();
         else if (vetted.verdict === "declined") speech = speakDeclined();
         else speech = speakNoSeat(asked.model === "held");
       }

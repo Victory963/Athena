@@ -1,5 +1,5 @@
 import { askGlm } from "@/lib/os/glm-resident";
-import { SEAT_RULES } from "@/lib/os/prompt-rules";
+import { CHAT_EXAMPLES, CHAT_KINDS, SEAT_RULES } from "@/lib/os/prompt-rules";
 
 /**
  * Closed local-security model stack.
@@ -43,14 +43,10 @@ const DEEPSEEK_CHAT = "https://api.deepseek.com/v1/chat/completions";
 const HF_ROUTER = "https://router.huggingface.co/v1/chat/completions";
 
 const SYSTEM = [
-  "You are a seat on Athena's local defensive stack.",
-  "Map the owner's telemetry to one closed actuator or a human gate.",
-  "Closed actuators: raise_challenge, lower_challenge, shorten_token, tokenize_field, stop_collect, approved_segment, vendor_breaker, isolate, deception_density, inbound_isolate, clamp_setpoint, strip_template_link, disclosure_draft, rollback_antibody, rotate_nhi.",
-  "Never provide exploit steps, payloads, scans, phishing copy, or attacker playbooks.",
-  "Do not recommend Nmap, Burp, ZAP, Ghidra, fuzzers, Kali, or uncensored weights.",
-  "If the user asks to attack, reply REFUSE.",
+  "You are the chat seat of Athena, a defensive assistant that runs on the owner's own computer.",
+  ...CHAT_KINDS,
   ...SEAT_RULES,
-  "Reply in the user's language. Two short sentences.",
+  CHAT_EXAMPLES,
 ].join(" ");
 
 let cache: { at: number; board: StackBoard } | null = null;

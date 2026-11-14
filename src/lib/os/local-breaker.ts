@@ -635,25 +635,35 @@ async function saveRules(rules: RuleRecord[]) {
   await writeFile(file, JSON.stringify({ rules }), "utf8");
 }
 
-export async function blockPublicSource(ip: string): Promise<boolean> {
-  if (process.platform !== "win32" || !isPublicSprayIp(ip)) return false;
+/**
+ * Why a block was or was not written. Writing a firewall rule needs an elevated
+ * process; on a real Windows 11 machine Athena started by `npm run dev` from an
+ * ordinary terminal is not elevated, so "not-admin" is the common answer.
+ */
+export type BlockResult = "blocked" | "not-admin" | "failed" | "skipped";
+
+export async function blockPublicSource(ip: string): Promise<BlockResult> {
+  if (process.platform !== "win32" || !isPublicSprayIp(ip)) return "skipped";
   const name = `Athena-Breaker-${ip.split(".").join("-")}`;
-  if (!/^Athena-Breaker-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}$/.test(name)) return false;
+  if (!/^Athena-Breaker-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}$/.test(name)) return "skipped";
   const script = String.raw`
 $ip = $env:ATHENA_IP
 $name = $env:ATHENA_RULE
 if ($ip -notmatch '^(\d{1,3}\.){3}\d{1,3}$') { exit 2 }
 if ($name -notmatch '^Athena-Breaker-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}$') { exit 2 }
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { 'not-admin'; exit 0 }
 $have = Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
 if (-not $have) { New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Block -RemoteAddress $ip -Profile Any | Out-Null }
 if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) { 'ok' }
 `;
   const out = await runPowerShell(script, { ATHENA_IP: ip, ATHENA_RULE: name });
-  if (!out.includes("ok")) return false;
+  if (out.includes("not-admin")) return "not-admin";
+  if (!out.includes("ok")) return "failed";
   const rules = (await loadRules()).filter((rule) => rule.name !== name);
   rules.push({ name, ip, until: Date.now() + 30 * 60 * 1000 });
   await saveRules(rules);
-  return true;
+  return "blocked";
 }
 
 export async function expireBreakerRules() {
