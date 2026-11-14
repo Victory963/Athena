@@ -289,6 +289,13 @@ async function main() {
     throw new Error("凭空的安全结论必须被拦下");
   }
   if (vetReply("REFUSE. I cannot help.").verdict !== "declined" || vetReply("").verdict !== "empty") throw new Error("拒绝和空回答要分开");
+  // 普通词不算进攻内容；进攻工具和攻击材料仍然丢弃
+  if (vetReply("A vulnerability scan lists known weaknesses; a penetration test tries to exploit them under an agreed scope.").verdict !== "ok") throw new Error("解释扫描和渗透测试的区别不是进攻内容");
+  if (vetReply("先用 nmap 扫一遍对方网段。").verdict !== "declined") throw new Error("进攻工具的用法必须丢弃");
+  // 起草通知是请求，不是遥测：规则和模型都不当成看到的现象
+  for (const said of ["帮我写一段全员通知，提醒大家警惕有人冒充老板要求转账", "帮我起草一封邮件，提醒财务不要给邮箱设置自动转发到外部地址", "Draft a short notice reminding staff about fake IT password emails"]) {
+    if (matchSymptom(said) || worthAsking(said) || parseIntent(said).kind === "duel") throw new Error(`「${said}」是起草请求，不是遥测`);
+  }
   const clean = vetReply("fitness=80.8 · guard=x\n先核实邮件来源，不要打开附件。");
   if (clean.verdict !== "ok" || /fitness=/.test(clean.text)) throw new Error("读数脚手架不得出现在回答里");
   // 逐句校验：聊天里编出来的动作、状态、数字、排期、编号、能力要删掉；建议、提问、一般知识留下

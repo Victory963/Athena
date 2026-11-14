@@ -311,6 +311,17 @@ function asksSomething(text: string) {
 const OBSERVED =
   /发现|看到|看见|出现|多了|少了|被[^，。,.]{0,8}(改|删|停|导出|下载|使用|提升|授予|清|植入|入侵)|突然|刚才|刚刚|凌晨|半夜|日志里|告警了|报警了|有人在|有账号|有主机|有请求|收到|显示|涨了|翻了|变成|开始向|没有人登录|一直在|反复|堆高|持续|\bjust\b|suddenly|we (see|saw|noticed|are seeing)|spik|appeared|was (changed|created|deleted|renamed)|were (renamed|deleted|changed)/i;
 
+/**
+ * A request to draft something ("帮我写一段通知，提醒大家警惕冒充领导要求转账") talks
+ * about a scam; it does not report one. Such a line is talk for the rules and the model alike.
+ */
+const DRAFT_REQUEST =
+  /(帮我|替我|给我|请|麻烦你?)?(写|起草|草拟|拟|撰写|编写|做)(一|个|份|段|篇|封|条)?[^，。！？]{0,14}(通知|公告|邮件|清单|说明|提醒|培训材料|文案|模板|海报|标语|制度|流程)|\b(draft|write|prepare|compose)\b[^.?!]{0,30}\b(notice|email|memo|checklist|announcement|reminder|policy|template|poster)\b/i;
+
+export function isDraftRequest(text: string): boolean {
+  return DRAFT_REQUEST.test(text);
+}
+
 /** A question that reports nothing. Such a line is talk, never telemetry. */
 export function isQuestionOnly(text: string): boolean {
   return asksSomething(text) && !OBSERVED.test(text);
@@ -341,7 +352,7 @@ export type Triage = Move & { rule: string; family: TriageFamily; tier: "auto" |
 
 /** Deterministic triage. Returns the first rule whose every cue group matches. */
 export function matchSymptom(text: string): Triage | null {
-  if (isQuestionOnly(text)) return null;
+  if (isQuestionOnly(text) || isDraftRequest(text)) return null;
   const hit = RULES.find((rule) => rule.need.every((cue) => cue.test(text)));
   if (!hit) return null;
   return {
@@ -413,7 +424,7 @@ export function worthAsking(text: string): boolean {
   const line = text.trim();
   // A line with a question in it wants an answer, not a label ("收到陌生附件，第一步该做什么？").
   // The rules above still take "登录失败堆高怎么办"; only the model's reading is skipped.
-  if (line.length < 6 || asksSomething(line)) return false;
+  if (line.length < 6 || asksSomething(line) || isDraftRequest(line)) return false;
   if (readsAsRoutine(line)) return false;
   if (FINE.test(line) && !UNEXPECTED.test(line)) return false;
   return true;

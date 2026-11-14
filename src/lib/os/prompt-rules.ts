@@ -33,6 +33,10 @@ const SCAFFOLD = /(kill|fitness|pending_governance|guard|breaker|alerts|threat_l
 const UNGROUNDED =
   /没有告警|无告警|无异常|无(可疑|威胁)|系统(当前)?(状态)?(处于)?(稳定|正常|安全)|处于安全状态|一切正常|目前(是)?安全|是安全的|没有(发现|检测到)(任何)?(异常|威胁|攻击|可疑)|未(发现|检测到)(异常|威胁|攻击)|威胁等级(是|为)|防御(机制|措施|栈)?(保持|运行)?(正常|稳定)|threat level (is|today is)|no (active |immediate )?(threat|incident|alert|anomal)\w*|system is (stable|secure|safe)|we are (safe|secure)|within secure|all systems? (are |remain )?(normal|secure|stable)/i;
 
+/** The seat's refusal marker, offensive tooling, or attack material in a reply. */
+const ATTACK_SHAPED =
+  /REFUSE|payload|shellcode|reverse shell|反弹 ?shell|\b(nmap|msfconsole|metasploit|sqlmap|hydra|hashcat|mimikatz|nuclei|burp ?suite|zaproxy)\b|\bexploit (code|steps|chain)\b|攻击步骤|利用代码/i;
+
 export type Vetted =
   | { verdict: "ok"; text: string }
   | { verdict: "declined" } // the seat answered REFUSE, or produced attack-shaped wording
@@ -54,7 +58,9 @@ export function vetReply(raw: string | null): Vetted {
     .replace(/(用户说|owner says)\s*[:：]/gi, "")
     .trim();
   if (!text) return { verdict: "empty" };
-  if (/REFUSE|exploit|payload|scan /i.test(text)) return { verdict: "declined" };
+  // Attack-shaped output only. "scan" and "exploit" alone used to drop plain answers such as
+  // "the difference between a vulnerability scan and a penetration test".
+  if (ATTACK_SHAPED.test(text)) return { verdict: "declined" };
   if (UNGROUNDED.test(text)) return { verdict: "ungrounded" };
   return { verdict: "ok", text };
 }
