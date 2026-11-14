@@ -19,7 +19,7 @@ import { CLOSED_ACTUATORS } from "../src/lib/os/constitution";
 import { attest, planMtd, planRepair, readOpponentMove, reviewCall, selfPlay, upgradeBoard, UPGRADE_LAYERS } from "../src/lib/os/upgrade";
 import { decideBreaker, isPublicSprayIp, parseAuthLines, parseCrontab, parseTimers, publicSprayIp } from "../src/lib/os/local-breaker";
 import { isAllInterfaces, parseSsListeners } from "../src/lib/os/host-sense";
-import { FAMILY_MOVE, isQuestionOnly, matchSymptom, readSuggestion, triageRuleSlugs, worthAsking } from "../src/lib/os/triage";
+import { FAMILY_MOVE, isQuestionOnly, matchSymptom, readSuggestion, readsAsRoutine, triageRuleSlugs, worthAsking } from "../src/lib/os/triage";
 import { groundReply, unsupportedClaim, vetReply } from "../src/lib/os/prompt-rules";
 import { guardRequest } from "../src/lib/os/request-guard";
 import { chooseLightModel, isOffenseTool, isUncensored, pickLane, STACK_SEATS } from "../src/lib/os/model-stack";
@@ -63,7 +63,26 @@ async function main() {
   if (parseIntent("登录失败堆高").kind !== "duel") throw new Error("登录失败堆高应进入对战");
   if (parseIntent("委托应用在没有人登录时被使用").kind !== "duel") throw new Error("委托应用应进入对战");
   if (parseIntent("应用角色被改").kind !== "duel") throw new Error("新凭据应进入对战");
-  if (parseIntent("邮件转发").kind !== "duel") throw new Error("邮件外传应进入对战");
+  if (parseIntent("邮箱多了一条自动转发到外部地址的规则").kind !== "duel") throw new Error("邮件外传应进入对战");
+  if (parseIntent("把这封邮件转发给同事小李").kind === "duel") throw new Error("让人转发一封邮件不是外传");
+  // 「几个、几次」常常只是数量；引号里的文字是看到的内容，不是主人的提问
+  for (const said of ["服务器上多了几个没人上传过的脚本文件", "那个地址试几次密码就换下一个账号", "文件全打不开了，每个目录里都多了“如何找回文件.txt”"]) {
+    if (isQuestionOnly(said)) throw new Error(`「${said}」是陈述，不是提问`);
+  }
+  for (const said of ["昨晚登录失败了几次", "一共有几个账号被锁？"]) {
+    if (!isQuestionOnly(said)) throw new Error(`「${said}」是提问`);
+  }
+  // 贴进来的告警原文是遥测，不是「问现状」
+  if (parseIntent("【告警】邮件网关 03:10 一个账号登录失败两百多次").kind === "status") throw new Error("告警原文不应当成问现状");
+  if (parseIntent("现在有多少条告警？").kind !== "status") throw new Error("问告警条数仍然走读数");
+  // 冒充、越权这类迹象压过「例行」的词
+  if (readsAsRoutine("同事收到自称 IT 的邮件，说系统要升级，让重新输入密码，仔细一看域名不对")) throw new Error("仿冒邮件里的「升级」不是例行");
+  if (readsAsRoutine("审批只批了测试机，这个巡检脚本却开始去连生产库")) throw new Error("越权的巡检不是例行");
+  if (!readsAsRoutine("我已经把季度报表备份到共享盘了")) throw new Error("自己做完的备份是例行");
+  // 模型抄错个别字时，取它和原话共有的最长一段；编出来的依据仍然丢弃
+  const miscopied = readSuggestion('{"label":"intrusion","evidence":"一直在连 203.0.及.113.17 的 443 端口"}', "电脑上有个没见过的进程，一直在连 203.0.113.17 的 443 端口");
+  if (!miscopied || !"电脑上有个没见过的进程，一直在连 203.0.113.17 的 443 端口".includes(miscopied.evidence)) throw new Error("抄错一个字的依据应取原话里的一段");
+  if (readSuggestion('{"label":"credential","evidence":"有人在暴力破解管理员"}', "电脑上有个没见过的进程，一直在连外面")) throw new Error("编出来的依据必须丢弃");
   const quietBreaker = decideBreaker({ failed: 0, tasks: [], starts: [], users: [], sources: [], log: "ok", tasksOk: true, startsOk: true, usersOk: true });
   if (quietBreaker) throw new Error("平静读数不应切断");
   const storm = decideBreaker({

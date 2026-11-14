@@ -186,7 +186,8 @@ export function parseIntent(raw: string): DotIntent {
   if (!asking && /节拍|演化|升级防守|自动升级/.test(text)) return { kind: "tick" };
 
   // 7. Questions about the current state get real readings, never a model's guess.
-  if (STATE_QUESTION.test(text)) return { kind: "status", asked: true };
+  // Only a real question goes to the readings. "【告警】VPN 网关…登录失败 437 次" is a report, not a question about alerts.
+  if (STATE_QUESTION.test(text) && (isQuestionOnly(text) || /[?？吗]\s*$/.test(text.trim()))) return { kind: "status", asked: true };
   if (/状态|现在怎样|适应度/.test(text)) return { kind: "status", asked: asking };
 
   // 8. Running a module takes a verb, or the module's own short name. A topic word alone is talk.

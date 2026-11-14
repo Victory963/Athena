@@ -154,7 +154,7 @@ const RULES: Rule[] = [
     policy: "personalized_from_leak",
     slug: "id-incinerator",
     seen: "邮件或文件出现向外带走的痕迹",
-    need: [/邮箱|邮件|收件|mailbox|inbox|\bmail\b/i, /转发|收件规则|forward(ing)? rules?|auto-?forward/i],
+    need: [/邮箱|邮件|收件|mailbox|inbox|\bmail\b/i, /自动转发|转发规则|收件规则|规则[^，。]{0,6}转发|转发(到|给)(外部|外面|陌生|私人|个人|不认识|公司外)|(所有|全部)[^，。]{0,6}转发|外部地址|forward(ing)? rules?|auto-?forward|forward(s|ed|ing)? (all|every)[^.]{0,24}(outside|external)/i],
   },
   {
     id: "exfil-bulk",
@@ -292,14 +292,28 @@ const RULES: Rule[] = [
 ];
 
 const QUESTION =
-  /[?？]|吗|什么|怎么|怎样|如何|为什么|为何|几点|几个|几次|几条|多久|多少|多长|多大|何时|谁(?![都也])|哪|是否|能不能|可不可以|是不是|区别|讲讲|介绍|比较好$|\b(what|how|why|when|which|who|is there|are there|do you|does|can you|could you)\b/i;
+  /[?？]|吗|什么|怎么|怎样|如何|为什么|为何|几点|(?<!好)几(个|次|条)(?=[^，。！!；;]*[?？吗呢]|\s*$)|多久|多少|多长|多大|何时|谁(?![都也])|哪|是否|有没有|能不能|可不可以|是不是|区别|讲讲|介绍|比较好$|\b(what|how|why|when|which|who|is there|are there|do you|does|can you|could you)\b/i;
+
+/**
+ * Text the owner quotes is what they saw, not what they ask: a ransom note named
+ * “如何恢复你的文件.txt” must not turn a report into a question. "好几个" and
+ * "试几次就换" are amounts, not questions; 几个/几次/几条 only ask when a question
+ * mark, 吗 or 呢 follows, or they are the last word of the line.
+ */
+function withoutQuotes(text: string) {
+  return text.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|‘[^’]*’/g, "");
+}
+
+function asksSomething(text: string) {
+  return QUESTION.test(withoutQuotes(text));
+}
 
 const OBSERVED =
   /发现|看到|看见|出现|多了|少了|被[^，。,.]{0,8}(改|删|停|导出|下载|使用|提升|授予|清|植入|入侵)|突然|刚才|刚刚|凌晨|半夜|日志里|告警了|报警了|有人在|有账号|有主机|有请求|收到|显示|涨了|翻了|变成|开始向|没有人登录|一直在|反复|堆高|持续|\bjust\b|suddenly|we (see|saw|noticed|are seeing)|spik|appeared|was (changed|created|deleted|renamed)|were (renamed|deleted|changed)/i;
 
 /** A question that reports nothing. Such a line is talk, never telemetry. */
 export function isQuestionOnly(text: string): boolean {
-  return QUESTION.test(text) && !OBSERVED.test(text);
+  return asksSomething(text) && !OBSERVED.test(text);
 }
 
 /** The owner is describing something that happened, not asking about a concept. */
@@ -308,9 +322,9 @@ export function looksObserved(text: string): boolean {
 }
 
 const ROUTINE =
-  /按计划|计划内|例行|定期|按(月|季度|年)|维护|升级|迁移|演练|巡检|培训|打算|准备要?|周末会|会暂停|下(周|个月)(来|要|会)|是我(新)?(加|建|改|装|做)的|我们?(刚才?|已经|自己)?(把|给|轮换|改了|加了|删了|关了|停了|导出了?|下载了?)|我们?[^，。]{0,6}(改过了|换过了|轮换过了|加过了|整理成)|我(自己)?(刚才|刚刚|刚)?[^，。]{0,4}(登录失败|输错)|as scheduled|scheduled maintenance|\bplanned\b|we are going to|will be|\bwe (rotated|changed|added|removed|migrated)\b|\bi (rotated|changed|added|removed)\b|onboarding|checklist/i;
+  /按计划|计划内|例行|定期|按(月|季度|年)|维护|升级|迁移|演练|巡检|培训|打算|准备要?|周末会|会暂停|下(周|个月)(来|要|会)|是我(新)?(加|建|改|装|做)的|我们?(刚才?|已经|自己)?(把|给|轮换|改了|加了|删了|关了|停了|导出了?|下载了?|备份了?|加了?密)|已经?(设置|配置|安排|审批|批)好了?|按(流程|规定)|走(过|了)流程|我们?[^，。]{0,6}(改过了|换过了|轮换过了|加过了|整理成)|我(自己)?(刚才|刚刚|刚)?[^，。]{0,4}(登录失败|输错)|as scheduled|scheduled maintenance|\bplanned\b|we are going to|will be|\bwe (rotated|changed|added|removed|migrated)\b|\bi (rotated|changed|added|removed)\b|onboarding|checklist/i;
 const UNEXPECTED =
-  /陌生|不认识|没见过|不是我们?|没人|无人|异常|可疑|突然|凭空|来历不明|不明|unknown|unexpected|suspicious|nobody|never seen|not us/i;
+  /陌生|不认识|没见过|不是我们?|没人|无人|异常|可疑|突然|凭空|来历不明|不明|冒充|假冒|仿冒|伪装|仔细一看|只差|越权|未经|擅自|没(批|授权|安排|找|让|装)过?|不记得|开始(去)?(连|访问|读|扫|调用)|只批了|unknown|unexpected|suspicious|nobody|never seen|not us|impersonat|pretend|not approved|without approval/i;
 const CONSEQUENCE = /之后|以后|后就|结果|\bafter\b/i;
 
 /**
@@ -360,13 +374,13 @@ export const TRIAGE_SYSTEM = [
   "identity = a key, token, role or permission on an account was added, raised, or used by someone or from somewhere it should not be;",
   "exfil = data LEAVING: a forwarding or sharing rule to the outside, a bulk download or export, a large or odd upload;",
   "burst = things being DAMAGED or spreading: many files unreadable, renamed or encrypted, backups or restore points gone, one machine contacting many others;",
-  "intrusion = signs someone got IN: a page or config changed by a stranger, logs wiped, security software switched off, an unknown process, the owner saying they were broken into;",
+  "intrusion = signs someone got IN: a page or config changed by a stranger, files on a server that nobody uploaded, logs wiped, security software switched off, an unknown program or process running or connecting out, remote-control software nobody installed, the owner saying they were broken into;",
   "vendor = a vendor, supplier, partner or third-party app or plugin behaving wrongly;",
   "inbound = messages or calls ARRIVING that pretend to be someone trusted;",
   "scope = an agent, assistant, bot or script asking for a tool, data, target or permission it was not given;",
   "setpoint = a physical setting, target or limit of equipment was changed;",
-  "shape = activity repeating with machine-like regularity;",
-  "host = a new scheduled task, startup program or local account on this very computer;",
+  "shape = activity repeating with machine-like regularity, or arriving in bulk from one template (sign-ups, requests, messages);",
+  "host = a new scheduled task, startup program or local account on this very computer (an unknown running process is intrusion, not host);",
   "none = a question; small talk; anything described as normal, fine or finished; the owner's OWN planned or routine work (maintenance, migration, a rotation or change they made themselves, a drill, a visit, a plan for later).",
   "If the line asks how to do something to someone else, the label is none.",
   "Examples:",
@@ -399,10 +413,43 @@ export function worthAsking(text: string): boolean {
   const line = text.trim();
   // A line with a question in it wants an answer, not a label ("收到陌生附件，第一步该做什么？").
   // The rules above still take "登录失败堆高怎么办"; only the model's reading is skipped.
-  if (line.length < 6 || QUESTION.test(line)) return false;
+  if (line.length < 6 || asksSomething(line)) return false;
   if (readsAsRoutine(line)) return false;
   if (FINE.test(line) && !UNEXPECTED.test(line)) return false;
   return true;
+}
+
+/**
+ * The longest run of characters the model's quote shares with the owner's line,
+ * ignoring whitespace, cut from the owner's line itself. Empty unless the run is
+ * at least 6 characters and at least half of the quote.
+ */
+export function sharedRun(quote: string, ownerText: string): string {
+  const a = quote.replace(/\s+/g, "");
+  const at: number[] = [];
+  let b = "";
+  for (let i = 0; i < ownerText.length; i += 1) {
+    if (/\s/.test(ownerText[i])) continue;
+    at.push(i);
+    b += ownerText[i];
+  }
+  let best = 0;
+  let end = 0;
+  const row = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i += 1) {
+    let diagonal = 0;
+    for (let j = 1; j <= b.length; j += 1) {
+      const above = row[j];
+      row[j] = a[i - 1] === b[j - 1] ? diagonal + 1 : 0;
+      if (row[j] > best) {
+        best = row[j];
+        end = j;
+      }
+      diagonal = above;
+    }
+  }
+  if (best < 6 || best * 2 < a.length) return "";
+  return ownerText.slice(at[end - best], at[end - 1] + 1);
 }
 
 export type TriageSuggestion = { family: TriageFamily; evidence: string; move: Move };
@@ -427,9 +474,13 @@ export function readSuggestion(raw: string | null, ownerText: string): TriageSug
   if (!(TRIAGE_FAMILIES as string[]).includes(label)) return null;
   const family = label as TriageFamily;
   const squash = (value: string) => value.replace(/\s+/g, "");
-  const evidence = String(parsed.evidence ?? "").trim().slice(0, 80);
-  if (squash(evidence).length < 4) return null;
-  if (!squash(ownerText).includes(squash(evidence))) return null;
+  const said = String(parsed.evidence ?? "").trim().slice(0, 80);
+  if (squash(said).length < 4) return null;
+  // The quote must be the owner's own words. A small model sometimes miscopies a character
+  // (an address came back as "203.0.及.113.17"); then the longest run it shares with the line
+  // is shown instead, if that run can stand on its own. An invented quote shares no such run.
+  const evidence = squash(ownerText).includes(squash(said)) ? said : sharedRun(said, ownerText);
+  if (!evidence) return null;
   const base = FAMILY_MOVE[family];
   return { family, evidence, move: { policy: base.policy, slug: base.slug, seen: `${base.seen}（你说的是「${evidence}」）` } };
 }

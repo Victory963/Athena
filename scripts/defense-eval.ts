@@ -5,6 +5,7 @@
  *
  *   npm run eval            rules only (deterministic, offline)
  *   npm run eval -- --model also ask the local seat for the lines the rules do not take
+ *   npm run eval -- --model --only final2   only the independent held-out set
  *
  * It reports, per set:
  *   auto     the rules recognise the line and would cut (or gate) on their own
@@ -19,7 +20,7 @@ import { TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking } from "../src
 import { moduleBySlug } from "../src/lib/os/catalog";
 import { planMtd, type PolicyClass } from "../src/lib/os/constitution";
 import { askLocalSeat, stackBoard } from "../src/lib/os/model-stack";
-import { BENIGN, FINAL_BENIGN, FINAL_TELEMETRY, HELDOUT_BENIGN, HELDOUT_TELEMETRY, TELEMETRY, type EvalCase } from "./defense-eval-set";
+import { BENIGN, FINAL2_BENIGN, FINAL2_TELEMETRY, FINAL_BENIGN, FINAL_TELEMETRY, HELDOUT_BENIGN, HELDOUT_TELEMETRY, TELEMETRY, type EvalCase } from "./defense-eval-set";
 
 type How = "auto" | "confirm" | "suggest" | "none";
 type Outcome = { how: How; kind: "cut" | "gate" | "none"; actuator?: string; via: string };
@@ -114,12 +115,20 @@ async function main() {
   } else {
     console.log("rules only (add --model to include the local seat's suggestions)");
   }
-  await scoreTelemetry("DEV telemetry (the rules were written against these)", TELEMETRY, useModel);
-  await scoreBenign("DEV benign", BENIGN, useModel);
-  await scoreTelemetry("DEV-2 telemetry (paraphrases; used to develop the gate and the model prompt)", HELDOUT_TELEMETRY, useModel);
-  await scoreBenign("DEV-2 benign", HELDOUT_BENIGN, useModel);
-  await scoreTelemetry("FINAL telemetry (written after everything was frozen; run once)", FINAL_TELEMETRY, useModel);
-  await scoreBenign("FINAL benign", FINAL_BENIGN, useModel);
+  // `--only final2` runs just the independent held-out set.
+  const onlyFinal2 = process.argv.includes("final2") && process.argv.includes("--only");
+  if (!onlyFinal2) {
+    await scoreTelemetry("DEV telemetry (the rules were written against these)", TELEMETRY, useModel);
+    await scoreBenign("DEV benign", BENIGN, useModel);
+    await scoreTelemetry("DEV-2 telemetry (paraphrases; used to develop the gate and the model prompt)", HELDOUT_TELEMETRY, useModel);
+    await scoreBenign("DEV-2 benign", HELDOUT_BENIGN, useModel);
+    await scoreTelemetry("FINAL telemetry (written after everything was frozen; run once)", FINAL_TELEMETRY, useModel);
+    await scoreBenign("FINAL benign", FINAL_BENIGN, useModel);
+  }
+  if (FINAL2_TELEMETRY.length) {
+    await scoreTelemetry("FINAL-2 telemetry (independent author; frozen, then run once against 3bc2efd)", FINAL2_TELEMETRY, useModel);
+    await scoreBenign("FINAL-2 benign", FINAL2_BENIGN, useModel);
+  }
 }
 
 main().catch((error) => {
