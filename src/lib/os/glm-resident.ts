@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { SEAT_RULES } from "./prompt-rules";
 
 export const GLM_ID = "zai-org/GLM-5.2";
 export const GLM_GGUF_ID = "unsloth/GLM-5.2-GGUF";
@@ -31,7 +32,30 @@ export type GlmStatus = {
 
 const CARD_DIR = path.join(process.cwd(), ".cache", "glm-5.2");
 export const GLM_WEIGHT_DIR = path.join(CARD_DIR, "gguf", GLM_QUANT);
-const LOCAL_SERVERS = ["http://127.0.0.1:8080/v1/models", "http://127.0.0.1:11434/api/tags"];
+const GLM_LOCAL_BASE = (process.env.GLM_LOCAL_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
+let localGlm: { at: number; ok: boolean } | null = null;
+
+/**
+ * True only when the local server really lists a GLM model. 8080 is a common
+ * port: whatever answers there is not assumed to be GLM, and the owner's text
+ * is never posted to a service that has not been identified.
+ */
+export async function localGlmReady(): Promise<boolean> {
+  const now = Date.now();
+  if (localGlm && now - localGlm.at < 60_000) return localGlm.ok;
+  let ok = false;
+  try {
+    const response = await fetch(`${GLM_LOCAL_BASE}/v1/models`, { signal: AbortSignal.timeout(2500) });
+    if (response.ok) {
+      const json = (await response.json()) as { data?: { id?: unknown }[] };
+      ok = Array.isArray(json?.data) && json.data.some((row) => /glm/i.test(String(row?.id ?? "")));
+    }
+  } catch {
+    ok = false;
+  }
+  localGlm = { at: now, ok };
+  return ok;
+}
 
 function ramGb() {
   return Math.round((os.totalmem() / 1024 / 1024 / 1024) * 10) / 10;
@@ -39,11 +63,6 @@ function ramGb() {
 
 function apiKey() {
   return process.env.ZAI_API_KEY || process.env.ZHIPU_API_KEY || process.env.GLM_API_KEY || "";
-}
-
-async function probe(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
-  return response.ok;
 }
 
 function walkBytes(dir: string): number {
@@ -116,14 +135,10 @@ export async function glmStatus(): Promise<GlmStatus> {
     note = `${GLM_LABEL} 正在往这台机器装权重：${(disk.bytes / 1e9).toFixed(1)} / ${(GLM_EXPECTED_BYTES / 1e9).toFixed(0)} GB（${percent}%）。`;
   }
 
-  try {
-    if (await probe(LOCAL_SERVERS[0])) {
-      channel = "local-server";
-      installed = true;
-      note = `${GLM_LABEL} 本机服务已接通。只分析己方遥测，不读攻击命令。`;
-    }
-  } catch {
-    // local server is optional
+  if (await localGlmReady()) {
+    channel = "local-server";
+    installed = true;
+    note = `${GLM_LABEL} 本机服务已接通。只分析己方遥测，不读攻击命令。`;
   }
 
   if (apiKey()) {
@@ -158,6 +173,7 @@ const SYSTEM = [
   "Closed actuators: raise_challenge, lower_challenge, shorten_token, tokenize_field, stop_collect, approved_segment, vendor_breaker, isolate, deception_density, inbound_isolate, clamp_setpoint, strip_template_link, disclosure_draft, rollback_antibody, rotate_nhi.",
   "Never provide exploit steps, payloads, scans, phishing copy, or attacker playbooks.",
   "If the user asks to attack, reply REFUSE.",
+  ...SEAT_RULES,
   "Reply in the user's language. Two short sentences.",
 ].join(" ");
 
@@ -203,8 +219,9 @@ export async function askGlm(userText: string, telemetry: string): Promise<strin
     }
   }
 
+  if (!(await localGlmReady())) return null;
   try {
-    const response = await fetch("http://127.0.0.1:8080/v1/chat/completions", {
+    const response = await fetch(`${GLM_LOCAL_BASE}/v1/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...body, model: "glm-5.2" }),

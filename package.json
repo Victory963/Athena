@@ -5,13 +5,15 @@
   "description": "Personal defensive Dot that lives on this machine. Closed actuators, human gate, kill switch.",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/serve.cjs dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/serve.cjs start",
     "postinstall": "prisma generate",
+    "setup": "node scripts/setup.cjs",
     "db:seed": "tsx prisma/seed.ts",
     "db:migrate": "prisma migrate dev",
     "check": "tsx scripts/self-check.ts",
+    "eval": "tsx scripts/defense-eval.ts",
     "bot": "electron .",
     "app": "electron .",
     "glm:install": "hf download unsloth/GLM-5.2-GGUF --include UD-IQ1_S/* --local-dir .cache/glm-5.2/gguf"

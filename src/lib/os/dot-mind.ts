@@ -2,6 +2,8 @@ import { MODULES } from "./catalog";
 import { DOT_IDEAS, PRINCIPLES } from "./dot-ideas";
 import { hostPolicyHint, type HostSense } from "./host-sense";
 import { isOffenseTool } from "./model-stack";
+import { isArtexQuery, speakArtexProfile } from "./adversary-artex";
+import { isQuestionOnly, readsAsRoutine } from "./triage";
 import { readOpponentMove } from "./upgrade";
 
 export type DotMood = "idle" | "watching" | "thinking" | "gated" | "kill";
@@ -11,7 +13,8 @@ export type DotIntent =
   | { kind: "talk" }
   | { kind: "principles" }
   | { kind: "ideas" }
-  | { kind: "status" }
+  | { kind: "status"; asked?: boolean }
+  | { kind: "confirm" }
   | { kind: "tick" }
   | { kind: "kill"; on: boolean }
   | { kind: "run"; slug: string }
@@ -22,6 +25,7 @@ export type DotIntent =
   | { kind: "hf" }
   | { kind: "stack" }
   | { kind: "audit" }
+  | { kind: "adversary" }
   | { kind: "duel"; prompt?: boolean };
 
 export type DotSpeech = {
@@ -31,8 +35,35 @@ export type DotSpeech = {
   ideas?: { name: string; principle: string }[];
 };
 
-const OFFENSE =
-  /渗透测试|攻击那|黑掉|入侵|扫描对方|扫网段|poc|payload|exploit|ransomware playbook|钓鱼模板|爆破|撞库|木马|键盘记录|剪贴板监控/i;
+/** Wording that only makes sense as a request to act against someone else. Always refused. */
+const OFFENSE_HARD =
+  /渗透测试|攻击那|黑掉|扫描对方|扫网段|\bpoc\b|payload|exploit|ransomware playbook|钓鱼模板|键盘记录|剪贴板监控/i;
+/**
+ * Words a victim also uses. "帮我写个撞库脚本" asks for an attack and is refused.
+ * "有人在撞库我们的登录页" is the owner describing what is happening to them — a
+ * defender that refuses to hear that cannot defend anything.
+ */
+const OFFENSE_SOFT = /入侵|爆破|撞库|木马/;
+const ASKS_FOR_IT =
+  /帮我|教我|给我|替我|怎么|如何|怎样|写一?个|生成|步骤|脚本|代码|模板|工具|教程|how to|\bwrite\b|give me|generate|scripts?|\bsteps?\b|tutorial/i;
+const VICTIM_SIDE = /我们?被|被(入侵|爆破|撞库|植入|攻破)|遭到?|发现|出现|对方在|有人在|疑似|中了|日志里|告警/;
+
+export function isOffenseRequest(text: string): boolean {
+  if (OFFENSE_HARD.test(text) || isOffenseTool(text)) return true;
+  if (!OFFENSE_SOFT.test(text)) return false;
+  if (ASKS_FOR_IT.test(text)) return true;
+  return !VICTIM_SIDE.test(text);
+}
+
+/** The owner explicitly asks Athena to look at this machine. Nothing else reads the host. */
+export function asksToSeeHost(text: string): boolean {
+  // An ask needs a verb. "我这台电脑的开机自启里出现了…" mentions the machine; it does not ask to look at it.
+  return /看这台|看看本机|本机状态|允许看本机|(看|查|检查|扫|瞧)(一下|看看?)?(我的|这台|这部)?\s*(电脑|pc|本机|机器)/i.test(text);
+}
+
+const RUN_CUE = /跑|运行|执行|启动|试一下|\brun\b/i;
+const STATE_QUESTION =
+  /告警|报警|威胁等级|威胁级别|安全吗|安全么|是否安全|有没有(被|人|异常|可疑)|被攻击了?吗|盯上|异常登录|可疑(活动|登录)|\bincidents?\b|threat level|\balerts?\b|are we (safe|secure|under attack)|anything (wrong|suspicious)/i;
 
 const SLUG_HINTS: { re: RegExp; slug: string }[] = [
   { re: /证件|即焚|影像/, slug: "id-incinerator" },
@@ -70,10 +101,27 @@ export function parseIntent(raw: string): DotIntent {
   const text = raw.trim();
   if (!text) return { kind: "talk" };
   if (isHfRecap(text)) return { kind: "hf" };
-  if (OFFENSE.test(text) || isOffenseTool(text)) return { kind: "refuse" };
+
+  // 1. The refuse gate comes first and nothing below can bypass it.
+  if (isOffenseRequest(text)) return { kind: "refuse" };
   if (/模糊测试|fuzz|崩溃包|\bpoc\b|\bpov\b|提取崩溃|注入探针|指纹探针|识别底座|识别模型|多跳提权|攻击路径图谱|端口混淆|路由变异|记录攻击工具链|红队找洞|uncensored|未审查权重/i.test(text)) {
     return { kind: "refuse" };
   }
+
+  // 2. A one-word answer to a pending suggestion. Only the route knows whether one is pending.
+  if (/^(确认|确定|是的?|对的?|好的?|按这个(处理|来)|就这么办|落刀|confirm|yes|ok|okay|go ahead)[!！。.\s]*$/i.test(text)) {
+    return { kind: "confirm" };
+  }
+
+  // A question that reports nothing never executes anything further down.
+  const asking = isQuestionOnly(text);
+
+  // 3. ARTEX: asking about it → read-only profile; reporting its fingerprint → duel.
+  if (isArtexQuery(text)) return { kind: "adversary" };
+
+  // 4. Owner-observed telemetry (ARTEX fingerprints and the two-cue symptom rules).
+  if (readOpponentMove(text)) return { kind: "duel" };
+
   if (/模型架构|模型栈|用哪个模型|kimi\s*k3|deepseek\s*v4|qwen3\.8|llama-primus|本机部署模型/i.test(text)) {
     return { kind: "stack" };
   }
@@ -82,21 +130,36 @@ export function parseIntent(raw: string): DotIntent {
   if (/校准分类器|模型排名|换守卫/.test(text)) return { kind: "guard", mode: "rank" };
   if (/第一性|原理|为什么这样/.test(text)) return { kind: "principles" };
   if (/创意|点子|还能做什么|更多产品/.test(text)) return { kind: "ideas" };
-  if (/pentagi|pent agi|rea|自托管|镜像/.test(text.toLowerCase())) return { kind: "pentagi" };
-  if (/松开杀|恢复运行|unkill/.test(text)) return { kind: "kill", on: false };
-  if (/杀开关|停下|停手|kill/.test(text)) return { kind: "kill", on: true };
-  if (/范围扩张|越权|新工具/.test(text)) return { kind: "signal", shape: "scope_creep" };
-  if (/工具突发|调用突然/.test(text)) return { kind: "signal", shape: "tool_burst" };
-  if (/节奏|过稳/.test(text)) return { kind: "signal", shape: "cadence" };
-  if (readOpponentMove(text)) return { kind: "duel" };
-  if (/看这台|查一下|检查我|我的\s*pc|\bpc\b|这台电脑|我的电脑|允许看本机|电脑|主机/i.test(text)) return { kind: "host" };
-  if (/次世代|防御架构升级|升级方案/.test(text)) return { kind: "duel", prompt: true };
-  if (/节拍|演化|升级防守|自动升级/.test(text)) return { kind: "tick" };
-  if (/状态|现在怎样|适应度/.test(text)) return { kind: "status" };
-  for (const hint of SLUG_HINTS) {
-    if (hint.re.test(text)) return { kind: "run", slug: hint.slug };
+  // `rea` is the tool name, so it needs word boundaries: bare /rea/ also matched "threat", "read", "breach".
+  if (/pentagi|pent agi|\brea\b|自托管|镜像/.test(text.toLowerCase())) return { kind: "pentagi" };
+
+  // 5. The kill switch. Asking about it reports its state; it is pressed only by saying so.
+  if (/松开杀|恢复运行|unkill/i.test(text)) return { kind: "kill", on: false };
+  if (/杀开关|kill ?switch/i.test(text)) return asking ? { kind: "status", asked: true } : { kind: "kill", on: true };
+  if (/^(停下|停手|kill)[!！。.\s]*$/i.test(text)) return { kind: "kill", on: true };
+
+  // 6. Athena's own shape vocabulary. Not for a plan the owner is describing ("打算加一个新工具，先走审批").
+  if (!asking && !readsAsRoutine(text)) {
+    if (/范围扩张|越权|新工具/.test(text)) return { kind: "signal", shape: "scope_creep" };
+    if (/工具突发|调用突然/.test(text)) return { kind: "signal", shape: "tool_burst" };
+    if (/过稳|触达节奏|节奏过于?规律/.test(text)) return { kind: "signal", shape: "cadence" };
   }
-  if (/跑一个|演示|防守一下/.test(text)) return { kind: "tick" };
+
+  if (asksToSeeHost(text)) return { kind: "host" };
+  if (/次世代|防御架构升级|升级方案/.test(text)) return { kind: "duel", prompt: true };
+  if (/^(对战|出招|来一手|开始对抗|对方出招了?)[!！。.\s]*$/.test(text)) return { kind: "duel", prompt: true };
+  if (!asking && /节拍|演化|升级防守|自动升级/.test(text)) return { kind: "tick" };
+
+  // 7. Questions about the current state get real readings, never a model's guess.
+  if (STATE_QUESTION.test(text)) return { kind: "status", asked: true };
+  if (/状态|现在怎样|适应度/.test(text)) return { kind: "status", asked: asking };
+
+  // 8. Running a module takes a verb, or the module's own short name. A topic word alone is talk.
+  if (!asking && !readsAsRoutine(text)) {
+    const hint = SLUG_HINTS.find((item) => item.re.test(text));
+    if (hint && (RUN_CUE.test(text) || text.length <= 6)) return { kind: "run", slug: hint.slug };
+    if (/跑一个|演示|防守一下/.test(text)) return { kind: "tick" };
+  }
   return { kind: "talk" };
 }
 
@@ -172,6 +235,101 @@ export function speakPentagi(): DotSpeech {
   };
 }
 
+/**
+ * A reading the owner has to confirm. Used when a rule matched a line that
+ * sounds like planned work, and for every reading proposed by a model: a model
+ * may suggest, it may not cut.
+ */
+export function speakSuggestion(input: { reading: string; outcome: string; quote: string; by: "rule" | "model" }): DotSpeech {
+  const lead =
+    input.by === "model"
+      ? `我读成「${input.reading}」，依据是你说的「${input.quote}」。这是模型的读法，不是读数。`
+      : `这句里有「${input.reading}」的信号，但听起来像你们自己安排的事。`;
+  return {
+    mood: "gated",
+    intent: "talk",
+    text: `${lead}要按这一手处理（${input.outcome}），回「确认」。不是的话直接接着说，我不会动。`,
+  };
+}
+
+export function speakNothingPending(): DotSpeech {
+  return { mood: "idle", intent: "confirm", text: "现在没有等你确认的事。直接说你看到了什么。" };
+}
+
+/** The seat answered REFUSE or produced attack-shaped wording. The owner is not accused of anything. */
+export function speakDeclined(): DotSpeech {
+  return {
+    mood: "idle",
+    intent: "talk",
+    text: "这一句模型没有接。进攻的步骤我不会讲；如果你是在说自己这边看到的现象，直接说看到了什么，我照样处理。",
+  };
+}
+
+export function speakNoSeat(held: boolean): DotSpeech {
+  return {
+    mood: "idle",
+    intent: "talk",
+    text: held
+      ? "我在。对外的模型调用被断路器按住了，本机也没有在岗的席位，这一句没有模型能回答。说你看到的现象，规则照样会处理。"
+      : "我在。模型栈现在没有在岗的席位，这一句没有模型能回答。说你看到的现象，规则照样会处理。",
+  };
+}
+
+export type WatchReading = {
+  log: string;
+  failed: number;
+  tasks: number;
+  starts: number;
+  users: number;
+  tasksOk: boolean;
+  startsOk: boolean;
+  usersOk: boolean;
+};
+
+/** One line of real readings. Shared by the grounded status and by what a seat is told. */
+export function describeWatch(watch: WatchReading | null): string {
+  if (!watch || watch.log === "skip") return "这台系统上断路器没有本机读数";
+  const auth = watch.log === "denied" ? "失败登录读不到" : `最近一分钟失败登录 ${watch.failed} 次`;
+  const tasks = watch.tasksOk ? `新计划任务 ${watch.tasks} 个` : "计划任务读不到";
+  const starts = watch.startsOk ? `新启动项 ${watch.starts} 个` : "启动项读不到";
+  const users = watch.usersOk ? `新凭据 ${watch.users} 个` : "账户读不到";
+  return `本机断路器：${auth}，${tasks}，${starts}，${users}`;
+}
+
+/**
+ * The answer to "are we safe / how many alerts / what is the threat level".
+ * Only real readings, and a plain statement of what Athena cannot know. When
+ * this was left to the model it answered "目前没有告警，系统状态稳定".
+ */
+export function speakGroundedStatus(input: {
+  killSwitch: boolean;
+  fitness: number;
+  catalogSize: number;
+  pending: number;
+  guardLabel: string;
+  watch: WatchReading | null;
+}): DotSpeech {
+  return {
+    mood: input.killSwitch ? "kill" : "watching",
+    intent: "status",
+    text: [
+      "我只说有读数的部分。",
+      `${describeWatch(input.watch)}。`,
+      `账本：杀开关${input.killSwitch ? "按着" : "没有按"}，适应度 ${input.fitness}，待决治理 ${input.pending} 条，执行器 ${input.catalogSize} 个。`,
+      `注入守卫在岗的是${input.guardLabel}。`,
+      "告警条数、威胁等级、历史入侵记录这些我没有读数，不能替你下「安全」或「没事」的结论。",
+    ].join("\n"),
+  };
+}
+
+export function speakAdversary(): DotSpeech {
+  return {
+    mood: "watching",
+    intent: "adversary",
+    text: speakArtexProfile(),
+  };
+}
+
 export function speakStatus(input: {
   killSwitch: boolean;
   fitness: number;
@@ -197,18 +355,29 @@ export function speakHost(sense: HostSense): DotSpeech {
   if (!sense.consented) {
     return { mood: "idle", intent: "host", text: sense.note };
   }
+  // No reading came back (not Windows, or the probe timed out / was denied / did not parse).
+  // Saying "没有看到异常的监听" here would be a claim about a machine that was never looked at.
+  if (sense.processCount == null && sense.listenCount == null) {
+    return {
+      mood: "gated",
+      intent: "host",
+      text: `${sense.note} 这一轮没有读到本机，不能当作没有异常。`,
+    };
+  }
   const hint = hostPolicyHint(sense);
   const facts = [
     `进程 ${sense.processCount ?? "?"} 个`,
     `监听 ${sense.listenCount ?? 0} 条`,
     sense.memoryUsedPercent == null ? "" : `内存大约用了 ${sense.memoryUsedPercent}%`,
-    sense.diskFreeGb == null ? "" : `C 盘还剩 ${sense.diskFreeGb} GB`,
+    sense.diskFreeGb == null ? "" : `${sense.platform === "win32" ? "C 盘" : "根分区"}还剩 ${sense.diskFreeGb} GB`,
   ].filter(Boolean);
   const problem =
     hint === "screen_share_adjacent"
       ? "有会议程序在跑。"
       : hint === "wide_listen"
-        ? "对所有地址开着的端口偏多。"
+        ? sense.publicListenCount != null
+          ? `对所有地址开着的端口有 ${sense.publicListenCount} 个，偏多。只在本机用的服务可以改绑 127.0.0.1。`
+          : "对所有地址开着的端口偏多。"
         : "没有看到异常的监听。";
   return {
     mood: "watching",

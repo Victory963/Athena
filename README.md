@@ -50,6 +50,12 @@ npm run bot
 
 模型栈分支上的五席、车道和代码： [中文](docs/MODEL-STACK.zh.md) · [English](docs/MODEL-STACK.en.md) · [日本語](docs/MODEL-STACK.ja.md)
 
+ARTEX 对手画像（rea 只读拆解，映射到十五个动作，边界不变）： [中文](docs/ADVERSARY-ARTEX.zh.md) · [English](docs/ADVERSARY-ARTEX.en.md)
+
+防御实测与改动（遥测分诊、如实读数、接口守卫、Linux 本机读数；`npm run eval` 可复跑）： [中文](docs/DEFENSE-EVAL.zh.md) · [English](docs/DEFENSE-EVAL.en.md)
+
+默认只绑 `127.0.0.1:3030`。端口被占用时用 `ATHENA_PORT` 换一个，例如 `ATHENA_PORT=3777 npm run dev`。
+
 2026-10-22 六层宪法与对话出招： [中文](docs/UPDATE-2026-10-22.zh.md) · [English](docs/UPDATE-2026-10-22.en.md) · [日本語](docs/UPDATE-2026-10-22.ja.md)
 
 Desktop window: `npm run bot`. Open http://127.0.0.1:3030 . The left rail can create a bot. Choices: check this PC, share the screen, evolve a defense, or just talk. The line under the title is the local breaker. Type the opponent's move and Athena picks one of the fifteen signed actions. Failed logons, new tasks, new startup items, and new local credentials can cut on this computer. Chat uses GLM-5.3 when `ZAI_API_KEY` is set. A PC check reads process count, listening ports, memory use, and free space on C:. Screen share and the camera start only after a click. Offensive requests are refused. Do not commit the key.

@@ -461,7 +461,8 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
   async function send(text: string, quiet = false) {
     const trimmed = text.trim();
     if (!trimmed || busy || !bot) return;
-    const checkup = /看这台|查一下|检查我|我的\s*pc|\bpc\b|这台电脑|我的电脑/i.test(trimmed);
+    // Same wording the server accepts as an explicit ask to look at this machine (asksToSeeHost).
+    const checkup = /看这台|看看本机|本机状态|允许看本机|(看|查|检查|扫|瞧)(一下|看看?)?(我的|这台|这部)?\s*(电脑|pc|本机|机器)/i.test(trimmed);
     const nextConsent = consent || checkup;
     if (nextConsent && !consent) setConsent(true);
     setDraft("");

@@ -2,8 +2,11 @@ const { app, BrowserWindow, ipcMain, Tray, nativeImage, Menu, desktopCapturer, s
 const { spawn } = require("child_process");
 const path = require("path");
 const http = require("http");
+const { launchConfig, identify } = require("./launch-config.cjs");
 
-const HOME = "http://127.0.0.1:3030/?shell=app";
+// Loopback and port 3030 unless ATHENA_HOST / ATHENA_PORT say otherwise.
+const CONFIG = launchConfig();
+const HOME = CONFIG.home;
 const ROOT = path.join(__dirname, "..");
 let child = null;
 let tray = null;
@@ -45,41 +48,61 @@ function allowCapture() {
   });
 }
 
-function ping() {
+/**
+ * What is on our port: "athena", "other" (some other program), or "down".
+ * A port that merely answers is not enough — another app on the same port
+ * would otherwise be loaded inside Athena's window.
+ */
+function probe() {
   return new Promise((resolve) => {
-    const req = http.get("http://127.0.0.1:3030/", (res) => {
-      res.resume();
-      resolve(Boolean(res.statusCode && res.statusCode < 500));
+    const req = http.get(`${CONFIG.origin}/api/status`, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => {
+        if (body.length < 20000) body += chunk;
+      });
+      res.on("end", () => resolve(identify(res.statusCode, body)));
     });
-    req.on("error", () => resolve(false));
+    req.on("error", () => resolve("down"));
     req.setTimeout(8000, () => {
       req.destroy();
-      resolve(false);
+      resolve("down");
     });
   });
 }
 
 async function ensureServer() {
   for (let i = 0; i < 4; i += 1) {
-    if (await ping()) return;
+    const seen = await probe();
+    if (seen !== "down") return seen;
   }
   try {
-    child = spawn(process.platform === "win32" ? "npx.cmd" : "npx", ["next", "dev", "-p", "3030"], {
+    child = spawn(process.platform === "win32" ? "npx.cmd" : "npx", CONFIG.nextArgs("dev"), {
       cwd: ROOT,
       stdio: "ignore",
       windowsHide: true,
       shell: process.platform === "win32",
     });
   } catch {
-    return;
+    return "down";
   }
   for (let i = 0; i < 40; i += 1) {
     await new Promise((done) => setTimeout(done, 500));
-    if (await ping()) return;
+    if ((await probe()) === "athena") return "athena";
   }
+  return "down";
 }
 
-function createWindow() {
+/** Shown instead of the app when the port belongs to something else. */
+function busyPage() {
+  const html = `<meta charset="utf-8"><body style="font:15px/1.6 system-ui;padding:40px;background:#f3f2ef;color:#1c1b19">
+<h3>端口 ${CONFIG.port} 上跑的不是 Athena</h3>
+<p>另一个程序占着这个端口，所以没有把它显示在这里。</p>
+<p>换一个端口再启动：设置环境变量 <code>ATHENA_PORT</code>（例如 3777），然后重新运行 <code>npm run bot</code>。</p></body>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+function createWindow(server) {
   const win = new BrowserWindow({
     width: 1080,
     height: 760,
@@ -98,7 +121,7 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.loadURL(HOME);
+  win.loadURL(server === "other" ? busyPage() : HOME);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   return win;
 }
@@ -120,12 +143,13 @@ function makeTray(win) {
 
 app.whenReady().then(async () => {
   allowCapture();
+  let server = "down";
   try {
-    await ensureServer();
+    server = await ensureServer();
   } catch {
     // The window still opens. The page server may already be running.
   }
-  const win = createWindow();
+  const win = createWindow(server);
   makeTray(win);
   ipcMain.on("athena-close", () => win.hide());
 });

@@ -18,6 +18,9 @@ import {
   type PolicyClass,
 } from "./constitution";
 
+import { readArtexMove } from "./adversary-artex";
+import { isQuestionOnly, matchSymptom } from "./triage";
+
 export { CRS_LAYERS as UPGRADE_LAYERS, planMtd, reviewCall, reviewPatch };
 
 export function attest(killSwitch: boolean) {
@@ -110,25 +113,23 @@ export function upgradeSpeech(killSwitch: boolean): string {
   return [board.headline, ...board.rows.map((item) => `${item.phase} ${item.name}  ${item.result}`)].join("\n");
 }
 
-const OPPONENT_MOVES: { re: RegExp; policy: PolicyClass; slug: string; seen: string }[] = [
-  { re: /登录失败|失败登录|口令喷|认证失败|暴力破解/, policy: "cadence_regular", slug: "passkey-factory", seen: "登录失败在短时间里堆高" },
-  { re: /邮件转发|收件规则|文件外传|异常下载/, policy: "personalized_from_leak", slug: "id-incinerator", seen: "邮件或文件出现向外带走的痕迹" },
-  { re: /应用角色|特权角色|改凭据|目录权限|非人身份/, policy: "cadence_regular", slug: "moving-target", seen: "委托身份上出现新的凭据或角色" },
-  { re: /委托应用|应用凭据|非交互|服务主体|已授权的应用|供应商应用/, policy: "vendor_degraded", slug: "vendor-breaker", seen: "已授权的委托应用在没有人登录时被使用" },
-  { re: /范围扩张|越权|新工具|新数据源|新目标/, policy: "scope_creep", slug: "governance-twin", seen: "请求超出已批准的目标" },
-  { re: /工具突发|调用突然|工具调用|大量调用/, policy: "tool_burst", slug: "ransom-shell", seen: "短时间内工具调用升高" },
-  { re: /节奏|过稳|稳定触达|令牌寿命/, policy: "cadence_regular", slug: "moving-target", seen: "触达节奏过稳" },
-  { re: /泄漏|知道姓名|个性化/, policy: "personalized_from_leak", slug: "phish-antibody", seen: "话术带上已知泄漏字段" },
-  { re: /重复序列|高度重复/, policy: "repetitive_sequence", slug: "antibody-plane", seen: "动作序列高度重复" },
-  { re: /长停顿|隔了很久/, policy: "paused_hands", slug: "passkey-factory", seen: "长停顿后的修正" },
-  { re: /委托方|供应商|健康度下降/, policy: "vendor_degraded", slug: "vendor-breaker", seen: "委托方健康度下降" },
-  { re: /设定值|温度上|包络外/, policy: "setpoint_drift", slug: "cold-chain", seen: "设定值朝包络外移动" },
-  { re: /对方|对手|黑客|出招|对战|防守/, policy: "tool_burst", slug: "ransom-shell", seen: "短时间内工具调用升高" },
-];
-
+/**
+ * The owner's line → one existing move, or null.
+ *
+ * ARTEX-attributed telemetry first (anchored on ARTEX-unique fingerprints),
+ * then the two-cue symptom rules in triage.ts. A question that reports nothing
+ * is never a move, and there is no catch-all: mentioning 对方 / 防守 / 供应商
+ * no longer cuts anything or claims a tool burst that nobody reported.
+ */
 export function readOpponentMove(text: string): { policy: PolicyClass; slug: string; seen: string } | null {
-  const found = OPPONENT_MOVES.find((move) => move.re.test(text));
-  return found ? { policy: found.policy, slug: found.slug, seen: found.seen } : null;
+  if (isQuestionOnly(text)) return null;
+  const artex = readArtexMove(text);
+  if (artex) return artex;
+  const found = matchSymptom(text);
+  // A match that reads like the owner's own planned work is put to them as a
+  // question by the route; it is not a move until they confirm it.
+  if (!found || found.tier !== "auto") return null;
+  return { policy: found.policy, slug: found.slug, seen: found.seen };
 }
 
 export function refusesActiveProbe(text: string): boolean {

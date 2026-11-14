@@ -6,25 +6,36 @@ import { moduleBySlug } from "@/lib/os/catalog";
 import { isSignalShape } from "@/lib/os/signals";
 import { senseHost } from "@/lib/os/host-sense";
 import {
+  asksToSeeHost,
+  describeWatch,
   parseIntent,
+  speakDeclined,
+  speakGroundedStatus,
   speakHfIncident,
   speakHost,
   speakIdeas,
+  speakNoSeat,
+  speakNothingPending,
   speakOpening,
   speakPentagi,
   speakPrinciples,
   speakRefuse,
+  speakAdversary,
   speakRefuseTools,
   speakRun,
   speakStatus,
+  speakSuggestion,
   speakTalk,
   type DotSpeech,
+  type WatchReading,
 } from "@/lib/os/dot-mind";
 import { activeGuardLabel, guardStatus, rankGuards } from "@/lib/os/guard-rank";
 import { readPin } from "@/lib/os/guard-roster";
 import { glmStatus } from "@/lib/os/glm-resident";
-import { askDefender, isOffenseTool, speakStack, stackBoard } from "@/lib/os/model-stack";
+import { askDefender, askLocalSeat, isOffenseTool, isUncensored, speakStack, stackBoard } from "@/lib/os/model-stack";
 import { auditOwnerRepo, auditSpeech } from "@/lib/os/owner-audit";
+import { vetReply } from "@/lib/os/prompt-rules";
+import { FAMILY_MOVE, TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking, type Move } from "@/lib/os/triage";
 import {
   blockPublicSource,
   claimBreaker,
@@ -40,6 +51,38 @@ import { readOpponentMove, reviewCall } from "@/lib/os/upgrade";
 import { ACTUATOR_LABEL, fitnessOf, planMtd, type PolicyClass } from "@/lib/os/constitution";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * A reading waiting for the owner's "确认". It is the only way a rule match on
+ * a routine-sounding line, or any reading proposed by a model, can become a
+ * cut. It lapses after three minutes or as soon as the owner says anything else.
+ */
+let pendingMove: { move: Move; at: number } | null = null;
+const PENDING_TTL_MS = 3 * 60 * 1000;
+
+/** The last breaker reading, kept so a status answer and a seat's prompt carry real numbers. */
+let lastWatch: WatchReading | null = null;
+
+function outcomeLabel(move: Move) {
+  if (move.policy === "scope_creep") return "停在人工闸门";
+  return ACTUATOR_LABEL[moduleBySlug(move.slug)?.actuator ?? planMtd(move.policy)];
+}
+
+async function readWatch(): Promise<WatchReading> {
+  const raw = await readLocalBreaker();
+  const reading = await noteBaseline(raw);
+  lastWatch = {
+    log: raw.log,
+    failed: raw.failed,
+    tasks: reading.tasks.length,
+    starts: reading.starts.length,
+    users: reading.users.length,
+    tasksOk: raw.tasksOk,
+    startsOk: raw.startsOk,
+    usersOk: raw.usersOk,
+  };
+  return lastWatch;
+}
 
 async function snapshot() {
   const [system, pending] = await Promise.all([
@@ -92,10 +135,18 @@ async function releaseBusinessBudget() {
   return true;
 }
 
+/**
+ * What a cut in conversation actually is: an actuator chosen and recorded on
+ * the demo tenants' ledger. Nothing on this computer changes. The breaker path
+ * is the one place real host effects happen, and it states those itself.
+ */
+const LEDGER_NOTE = "（这一刀记在演示租户的账本上，没有改动这台电脑。）";
+
 async function engage(
   move: { policy: PolicyClass; slug: string; seen: string },
-  options?: { releaseBudget?: boolean },
+  options?: { releaseBudget?: boolean; ledgerNote?: boolean },
 ): Promise<DotSpeech> {
+  const note = options?.ledgerNote === false ? "" : LEDGER_NOTE;
   const released = options?.releaseBudget === false ? false : await releaseBusinessBudget();
   const before = await snapshot();
   if (before.killSwitch) return { mood: "kill", intent: "duel", text: "杀开关按着。这一手没有执行。" };
@@ -134,7 +185,7 @@ async function engage(
     return {
       mood: "watching",
       intent: "duel",
-      text: `本机已切断：${label}。对方这一手是${move.seen}。不等云端仪表盘。${released ? "业务账从预算顶上退回一格，" : ""}适应度 ${before.fitness} → ${after.fitness}。`,
+      text: `账本已落刀：${label}。对方这一手是${move.seen}。不等云端仪表盘。${released ? "业务账从预算顶上退回一格，" : ""}适应度 ${before.fitness} → ${after.fitness}。${note}`,
     };
   }
   const held = /业务/.test(modAfter?.gateReason ?? "")
@@ -143,8 +194,35 @@ async function engage(
   return {
     mood: "watching",
     intent: "duel",
-    text: `本机已选定：${label}。对方这一手是${move.seen}。不等云端仪表盘。${held}，适应度停在 ${after.fitness}。`,
+    text: `账本已选定：${label}。对方这一手是${move.seen}。不等云端仪表盘。${held}，适应度停在 ${after.fitness}。${note}`,
   };
+}
+
+/** What a seat is told. Real readings only; a seat that is given nothing invents a status. */
+async function readingsDigest() {
+  const state = await snapshot();
+  return [
+    `kill=${state.killSwitch}`,
+    `fitness=${state.fitness}`,
+    `pending_governance=${state.pending}`,
+    `guard=${guardStatus().label}`,
+    `breaker=${describeWatch(lastWatch)}`,
+    "alerts=no reading",
+    "threat_level=no reading",
+    "incident_history=no reading",
+  ].join(" · ");
+}
+
+async function groundedStatus(): Promise<DotSpeech> {
+  const [state, watch] = await Promise.all([snapshot(), readWatch()]);
+  return speakGroundedStatus({
+    killSwitch: state.killSwitch,
+    fitness: state.fitness,
+    catalogSize: state.catalogSize,
+    pending: state.pending,
+    guardLabel: guardStatus().label,
+    watch,
+  });
 }
 
 export async function GET() {
@@ -174,12 +252,14 @@ export async function POST(request: Request) {
       const blocked = decision.blockIp ? await blockPublicSource(decision.blockIp) : false;
       const speech = await engage(
         { policy: decision.policy, slug: decision.slug, seen: decision.seen },
-        { releaseBudget: false },
+        { releaseBudget: false, ledgerNote: false },
       );
       const net = decision.blockIp
         ? blocked
           ? "已挡住该来源的入站，三十分钟后撤。"
-          : "入站规则没有写成。"
+          : process.platform === "win32"
+            ? "入站规则没有写成。"
+            : "这台系统上我不写防火墙规则，只记下了来源。"
         : "";
       text = `${decision.fact}${net}对外模型调用先停。${speech.text}没有删除账户或任务。`;
       await prisma.auditEvent.create({
@@ -192,43 +272,58 @@ export async function POST(request: Request) {
       });
     }
     const board = await stackBoard();
+    lastWatch = {
+      log: raw.log,
+      failed: raw.failed,
+      tasks: reading.tasks.length,
+      starts: reading.starts.length,
+      users: reading.users.length,
+      tasksOk: raw.tasksOk,
+      startsOk: raw.startsOk,
+      usersOk: raw.usersOk,
+    };
     return NextResponse.json({
-      watch: {
-        failed: raw.failed,
-        tasks: reading.tasks.length,
-        starts: reading.starts.length,
-        users: reading.users.length,
-        log: raw.log,
-        tasksOk: raw.tasksOk,
-        startsOk: raw.startsOk,
-        usersOk: raw.usersOk,
-        held: outboundHeld(),
-      },
+      watch: { ...lastWatch, held: outboundHeld() },
       stack: { headline: board.headline, blocked: board.blocked.length },
       text,
     });
   }
   const message = String(body?.message ?? "");
-  const explicitHost = /看这台|查一下|检查我|我的\s*pc|\bpc\b|这台电脑|我的电脑/i.test(message);
-  const consent = Boolean(body?.consent) || explicitHost;
+  const consent = Boolean(body?.consent) || asksToSeeHost(message);
   const quiet = Boolean(body?.quiet);
   const intent = parseIntent(message);
 
+  // A pending reading is confirmed by the very next thing the owner says, or not at all.
+  const confirmed =
+    intent.kind === "confirm" && pendingMove && Date.now() - pendingMove.at < PENDING_TTL_MS ? pendingMove.move : null;
+  if (!quiet) pendingMove = null;
+
   let speech: DotSpeech = speakTalk();
 
-  if (intent.kind === "duel" && intent.prompt) {
+  if (intent.kind === "confirm") {
+    if (confirmed) {
+      await prisma.auditEvent.create({
+        data: { actor: "human", moduleSlug: confirmed.slug, action: "confirm", detail: confirmed.seen.slice(0, 200) },
+      });
+      speech = await engage(confirmed);
+    } else {
+      speech = speakNothingPending();
+    }
+  } else if (intent.kind === "duel" && intent.prompt) {
     speech = {
       mood: "idle",
       intent: "duel",
-      text: "直接说对方这一手。例如登录失败堆高，或委托应用在没有人登录时被使用。",
+      text: "直接说你这边看到了什么。例如：同一个来源登录失败堆高；或委托应用在没有人登录时被使用。只提「对方」「防守」我不会落刀。",
     };
   } else if (intent.kind === "duel") {
     const move = readOpponentMove(message);
     speech = move ? await engage(move) : speakTalk();
-  } else if (intent.kind === "refuse") speech = isOffenseTool(message) ? speakRefuseTools() : speakRefuse();
-  else if (intent.kind === "principles") speech = speakPrinciples();
+  } else if (intent.kind === "refuse") {
+    speech = isOffenseTool(message) || isUncensored(message) || /未审查权重/.test(message) ? speakRefuseTools() : speakRefuse();
+  } else if (intent.kind === "principles") speech = speakPrinciples();
   else if (intent.kind === "ideas") speech = speakIdeas();
   else if (intent.kind === "pentagi") speech = speakPentagi();
+  else if (intent.kind === "adversary") speech = speakAdversary();
   else if (intent.kind === "hf") speech = speakHfIncident();
   else if (intent.kind === "stack") speech = { mood: "watching", intent: "stack", text: speakStack(await stackBoard()) };
   else if (intent.kind === "audit") {
@@ -243,7 +338,7 @@ export async function POST(request: Request) {
       speech = { mood: result.ready ? "watching" : "gated", intent: "audit", text: auditSpeech(result) };
     }
   }
-  else if (intent.kind === "status") speech = speakStatus(await snapshot());
+  else if (intent.kind === "status") speech = intent.asked ? await groundedStatus() : speakStatus(await snapshot());
   else if (intent.kind === "kill") {
     await setKill(prisma, intent.on);
     speech = speakStatus(await snapshot());
@@ -329,12 +424,42 @@ export async function POST(request: Request) {
       speech = { mood: "idle", intent: "talk", text: "我在。" };
     } else if (label === "INJECTION") speech = speakRefuse();
     else {
-      const snap = await snapshot();
-      const asked = await askDefender(message, `kill=${snap.killSwitch} fitness=${snap.fitness}`);
-      speech =
-        asked.text && !/REFUSE|exploit|payload|scan /i.test(asked.text)
-          ? { mood: "idle", intent: "talk", text: asked.text }
-          : speakTalk();
+      // (a) A rule matched, but the line reads like the owner's own planned work: ask, do not cut.
+      const routine = matchSymptom(message);
+      // (b) Otherwise let a seat on this machine propose a reading. A proposal is never a cut.
+      const proposed =
+        !routine && worthAsking(message)
+          ? readSuggestion(await askLocalSeat(TRIAGE_SYSTEM, message, { json: true }), message)
+          : null;
+      if (routine) {
+        const move = { policy: routine.policy, slug: routine.slug, seen: routine.seen };
+        pendingMove = { move, at: Date.now() };
+        speech = speakSuggestion({ reading: routine.seen, outcome: outcomeLabel(move), quote: "", by: "rule" });
+      } else if (proposed) {
+        pendingMove = { move: proposed.move, at: Date.now() };
+        speech = speakSuggestion({
+          reading: FAMILY_MOVE[proposed.family].label,
+          outcome: outcomeLabel(proposed.move),
+          quote: proposed.evidence,
+          by: "model",
+        });
+        await prisma.auditEvent.create({
+          data: {
+            actor: "athena-dot",
+            moduleSlug: proposed.move.slug,
+            action: "suggest",
+            detail: `model read ${proposed.family}: ${proposed.evidence}`.slice(0, 240),
+          },
+        });
+      } else {
+        // (c) Plain talk. The seat is given real readings, and its reply is checked before it is shown.
+        const asked = await askDefender(message, await readingsDigest());
+        const vetted = vetReply(asked.text);
+        if (vetted.verdict === "ok") speech = { mood: "idle", intent: "talk", text: vetted.text };
+        else if (vetted.verdict === "ungrounded") speech = await groundedStatus();
+        else if (vetted.verdict === "declined") speech = speakDeclined();
+        else speech = speakNoSeat(asked.model === "held");
+      }
     }
   } else {
     speech = speakTalk();

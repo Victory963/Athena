@@ -8,15 +8,19 @@ body:has(.athena-frame) {
   color: #1c1b19;
 }
 .athena-frame {
-  min-height: 100vh;
+  /* Fixed to the viewport so the thread scrolls inside it. With min-height the whole
+     page grew instead, and the title, status lines and composer scrolled out of view. */
+  height: 100vh;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: #f3f2ef;
   color: #1c1b19;
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 .athena-rail {
-  min-height: 100vh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -39,7 +43,9 @@ body:has(.athena-frame) {
   cursor: pointer;
   white-space: nowrap;
 }
-.athena-bot-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+.athena-bot-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow-x: hidden; overflow-y: auto; }
+/* The preview line is nowrap + ellipsis; its flex parent must be allowed to shrink or it overflows the rail. */
+.athena-bot-open > span:not(.athena-avatar) { min-width: 0; }
 .athena-bot {
   width: 100%;
   display: flex;
@@ -129,7 +135,7 @@ body:has(.athena-frame) {
 }
 .athena-chat {
   min-width: 0;
-  min-height: 100vh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: #f7f7f5;
@@ -196,6 +202,7 @@ body:has(.athena-frame) {
 }
 .athena-thread {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 12px 8vw 24px;
   display: flex;
@@ -209,6 +216,7 @@ body:has(.athena-frame) {
   line-height: 1.5;
   font-size: 15px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .athena-bubble.me {
   align-self: flex-start;

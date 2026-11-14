@@ -7,6 +7,8 @@ export type HostSense = {
   hostname: string;
   processCount: number | null;
   listenCount: number | null;
+  /** Sockets listening on every interface. Set where the full list is known (Linux); the list below is capped. */
+  publicListenCount?: number;
   listeners: { port: number; local: string }[];
   memoryUsedPercent: number | null;
   diskFreeGb: number | null;
@@ -63,8 +65,9 @@ export async function senseHost(consented: boolean): Promise<HostSense> {
     note: "只读进程数、监听端口、内存占用和 C 盘剩余空间。不读剪贴板、键盘、摄像头、磁盘文件或命令行参数。",
   };
 
+  if (process.platform === "linux") return senseLinux(base);
   if (process.platform !== "win32") {
-    return { ...base, note: `${base.note} 当前不是 Windows，跳过探测。` };
+    return { ...base, note: `${base.note} 这个系统上还没有本机探测，跳过。` };
   }
 
   try {
@@ -114,10 +117,81 @@ export async function senseHost(consented: boolean): Promise<HostSense> {
   }
 }
 
+const MEETING_APPS = ["zoom", "teams", "ms-teams", "slack", "discord"];
+
+/** `ss -ltnH` output → listening sockets. Only the local address and port are kept. */
+export function parseSsListeners(text: string): { port: number; local: string }[] {
+  const seen = new Set<string>();
+  const out: { port: number; local: string }[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const cols = line.trim().split(/\s+/);
+    if (cols.length < 5 || cols[0] !== "LISTEN") continue;
+    const at = cols[3].lastIndexOf(":");
+    if (at <= 0) continue;
+    const port = Number(cols[3].slice(at + 1));
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) continue;
+    const local = cols[3].slice(0, at).replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+    const key = `${local}:${port}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ port, local });
+  }
+  return out;
+}
+
+export function isAllInterfaces(local: string) {
+  return local === "0.0.0.0" || local === "::" || local === "*";
+}
+
+/**
+ * Linux reading. Read-only and unprivileged: /proc for the process count and
+ * process names, /proc/meminfo, `ss` for listening sockets, `df` for the root
+ * filesystem. No command lines, no file contents, no packet capture.
+ */
+async function senseLinux(base: HostSense): Promise<HostSense> {
+  const { readFile, readdir } = await import("fs/promises");
+  const note = "只读进程数、监听端口、内存占用和根分区剩余空间。不读剪贴板、键盘、摄像头、磁盘文件或命令行参数。";
+  try {
+    const pids = (await readdir("/proc")).filter((name) => /^\d+$/.test(name));
+    const names = new Set<string>();
+    await Promise.all(
+      pids.map(async (pid) => {
+        try {
+          names.add((await readFile(`/proc/${pid}/comm`, "utf8")).trim().toLowerCase());
+        } catch {
+          // the process ended between the listing and the read
+        }
+      }),
+    );
+    const all = parseSsListeners(await run("ss", ["-ltnH"], 6000).catch(() => ""));
+    const open = all.filter((item) => isAllInterfaces(item.local));
+    const mem = await readFile("/proc/meminfo", "utf8").catch(() => "");
+    const total = Number(/^MemTotal:\s+(\d+)/m.exec(mem)?.[1] ?? 0);
+    const available = Number(/^MemAvailable:\s+(\d+)/m.exec(mem)?.[1] ?? 0);
+    const df = await run("df", ["-Pk", "/"], 6000).catch(() => "");
+    const freeKb = Number(df.trim().split(/\r?\n/).pop()?.trim().split(/\s+/)[3] ?? NaN);
+    return {
+      ...base,
+      note,
+      hostname: "local",
+      processCount: pids.length,
+      listenCount: all.length,
+      publicListenCount: open.length,
+      listeners: [...open, ...all.filter((item) => !isAllInterfaces(item.local))].slice(0, 16),
+      meetingApps: MEETING_APPS.filter((app) => names.has(app)),
+      nodePresent: names.has("node"),
+      memoryUsedPercent: total > 0 ? Math.round(((total - available) * 100) / total) : null,
+      diskFreeGb: Number.isFinite(freeKb) ? Math.round((freeKb / 1048576) * 10) / 10 : null,
+    };
+  } catch {
+    return { ...base, note: `${note} 本机探测失败，没有扩大权限。` };
+  }
+}
+
 export function hostPolicyHint(sense: HostSense): string {
   if (!sense.consented) return "host_unauthorized";
   if (sense.meetingApps.length > 0) return "screen_share_adjacent";
-  const publicListen = sense.listeners.filter((item) => item.local === "0.0.0.0" || item.local === "::").length;
+  const publicListen = sense.publicListenCount ?? sense.listeners.filter((item) => isAllInterfaces(item.local)).length;
   if (publicListen >= 8) return "wide_listen";
   return "host_quiet";
 }

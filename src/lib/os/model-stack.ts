@@ -1,4 +1,5 @@
 import { askGlm } from "@/lib/os/glm-resident";
+import { SEAT_RULES } from "@/lib/os/prompt-rules";
 
 /**
  * Closed local-security model stack.
@@ -48,6 +49,7 @@ const SYSTEM = [
   "Never provide exploit steps, payloads, scans, phishing copy, or attacker playbooks.",
   "Do not recommend Nmap, Burp, ZAP, Ghidra, fuzzers, Kali, or uncensored weights.",
   "If the user asks to attack, reply REFUSE.",
+  ...SEAT_RULES,
   "Reply in the user's language. Two short sentences.",
 ].join(" ");
 
@@ -218,23 +220,25 @@ export async function askDefender(
   telemetry: string,
   lane = pickLane(userText),
 ): Promise<{ text: string | null; lane: Lane; model: string }> {
+  // The breaker's hold stops OUTBOUND model calls. A seat on this machine's own
+  // Ollama sends nothing out, so it keeps answering while the hold is on.
   const { outboundHeld } = await import("@/lib/os/local-breaker");
-  if (outboundHeld()) return { text: null, lane, model: "held" };
+  const held = outboundHeld();
   const board = await stackBoard();
   const seat = board.seats.find((row) => row.lane === lane && row.ready) ?? board.seats.find((row) => row.id === "glm-5.3");
 
-  if (lane === "reason" || seat?.id === "glm-5.3") {
+  if (!held && (lane === "reason" || seat?.id === "glm-5.3")) {
     const glm = await askGlm(userText, telemetry);
     if (glm) return { text: glm, lane: "reason", model: "glm-5.3" };
   }
 
-  if (seat?.via === "deepseek-api") {
+  if (!held && seat?.via === "deepseek-api") {
     const key = apiKey("DEEPSEEK_API_KEY");
     const text = await chat(DEEPSEEK_CHAT, { authorization: `Bearer ${key}` }, process.env.DEEPSEEK_MODEL || "deepseek-chat", userText, telemetry);
     if (text) return { text, lane, model: seat.id };
   }
 
-  if (seat?.via === "hf-router") {
+  if (!held && seat?.via === "hf-router") {
     const token = apiKey("HF_TOKEN") || apiKey("HUGGING_FACE_HUB_TOKEN");
     const text = await chat(HF_ROUTER, { authorization: `Bearer ${token}` }, seat.hub, userText, telemetry);
     if (text) return { text, lane, model: seat.hub };
@@ -245,7 +249,7 @@ export async function askDefender(
     if (text) return { text, lane, model: seat.localName };
   }
 
-  if (lane !== "reason") {
+  if (!held && lane !== "reason") {
     const glm = await askGlm(userText, telemetry);
     if (glm) return { text: glm, lane: "reason", model: "glm-5.3" };
   }
@@ -256,7 +260,43 @@ export async function askDefender(
     if (text) return { text, lane: "light", model: light.localName };
   }
 
-  return { text: null, lane, model: "none" };
+  return { text: null, lane, model: held ? "held" : "none" };
+}
+
+/**
+ * Ask a seat that runs on THIS machine, with a caller-supplied system prompt.
+ * Used for telemetry triage: the owner's line about their own systems is
+ * labelled locally and is never sent to a hosted API for that purpose.
+ * Returns the raw text, or null when no local seat is on duty.
+ */
+export async function askLocalSeat(system: string, user: string, options?: { json?: boolean }): Promise<string | null> {
+  const board = await stackBoard();
+  const local = board.seats.filter((row) => row.via === "ollama" && row.localName).map((row) => String(row.localName));
+  for (const model of local) {
+    try {
+      const response = await fetch(OLLAMA_CHAT, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user.slice(0, 600) },
+          ],
+          max_tokens: 160,
+          temperature: 0,
+          ...(options?.json ? { response_format: { type: "json_object" } } : {}),
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!response.ok) continue;
+      const text = replyText((await response.json()) as { choices?: { message?: { content?: string } }[] });
+      if (text) return text;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 export function speakStack(board: StackBoard) {
