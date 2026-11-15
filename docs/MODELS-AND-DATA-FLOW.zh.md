@@ -56,6 +56,7 @@
 | 闲聊回答 | 上面的顺序，可能是托管席位 | 只决定说什么；回答先过 `vetReply`，再逐句过 `groundReply`，编出来的具体事实被删掉 |
 | 给规则没认出的陈述提一个读法 | **只用本机 Ollama 席位**（`askLocalSeat`） | 只能从十一个固定类别里选；依据必须是原话里的字；仍要你回「确认」 |
 | 注入判定 | 本机文本分类器，不是生成式模型 | 只输出「正常」或「注入」 |
+| 安全审计的搜寻和验证 | **只用本机 Ollama 席位**（直接调 `/api/chat`，只要 JSON） | 只能引用给它看过的源码片段里的文件和行，引文要和原文对得上；结论只能是「待验证」或「驳回」，线索写成治理提案由人决定（见 [SECURITY-AUDIT.zh.md](SECURITY-AUDIT.zh.md)） |
 
 落刀永远不由模型决定。模型不在时，防守判断照常进行（见第 3 节）。
 
@@ -141,6 +142,7 @@ Electron 主进程和页面之间只有三条 IPC 通道，由 `preload.cjs` 暴
 | --- | --- | --- | --- |
 | 本机 Ollama，查有哪些模型 | `GET http://127.0.0.1:11434/api/tags` | 无请求体 | 2.5 秒，结果缓存 30 秒 |
 | 本机 Ollama，对话 | `POST http://127.0.0.1:11434/v1/chat/completions` | 系统提示、读数行、你的话 | 闲聊 40 秒；提读法 35 秒 |
+| 本机 Ollama，安全审计 | `POST http://127.0.0.1:11434/api/chat`，`format: json`，温度 0，上下文 16,384 | 技能原文、架构摘要、本仓库的源码片段 | 每次 240 秒 |
 | Z.AI | 依次尝试 `api.z.ai/api/paas/v4`、`api.z.ai/api/coding/paas/v4`、`open.bigmodel.cn/api/paas/v4` 的 `chat/completions` | 同上，带 `Authorization: Bearer` | 每个 40 秒 |
 | 本机 GLM 服务（可选） | `GLM_LOCAL_URL` 的 `/v1/models`，确认列出了 GLM 模型后才发 `/v1/chat/completions` | 同上 | 2.5 秒和 20 秒 |
 | DeepSeek | `POST https://api.deepseek.com/v1/chat/completions` | 同上 | 40 秒 |
@@ -233,6 +235,7 @@ Athena 自己没有任何统计或上报代码。`npm run dev` 和桌面壳启�
 | `.cache/athena-guard.json` | 在岗的注入守卫和最近一次校准的成绩 | 删掉即可，下次校准重建 |
 | `.cache/hf/` | 分类器权重 | 删掉即可，下次校准重新下载 |
 | `.cache/glm-5.2/` | GLM-5.2 仓库里的一个配置文件和一段说明；如果你手动跑过 `npm run glm:install`，还有权重 | 删掉即可 |
+| `.cache/security-audit/<仓库名>/run-N/` | 每一轮安全审计的覆盖台账、结构化记录和报告 | 删掉即可；控制台的「安全审计」页随之清空 |
 | 状态目录：Windows 是 `%LOCALAPPDATA%\athena\`，Linux 是 `~/.local/state/athena/` | `breaker-baseline.json`（计划任务名的基线）、`breaker-seen.json`（已经报过的事）、`breaker.json`（写过的防火墙规则和到期时间） | 删掉即可；下一次读数重新建基线 |
 | 浏览器或桌面壳的本地存储，键名 `athena-bots-v1` | 左栏的会话和每个会话最近 80 条对话 | 在界面上删掉会话，或清浏览器的站点数据 |
 | `.env` | 数据库路径和你填的密钥 | 自己管理，不要提交 |
@@ -240,7 +243,7 @@ Athena 自己没有任何统计或上报代码。`npm run dev` 和桌面壳启�
 ## 6. 永远不读的东西
 
 - 剪贴板和键盘。
-- 文件内容。例外只有两处，而且只取数量和名字：认证日志里匹配到的行、crontab 里的命令。
+- 文件内容。例外只有两处，而且只取数量和名字：认证日志里匹配到的行、crontab 里的命令。另外，你要求安全审计时，Athena 会只读地读本仓库自己的源码，片段只发给本机模型；别的目录不读。
 - 进程的命令行参数。只读进程名。
 - 屏幕和摄像头画面不离开页面：在页面里缩成 96×54 的小图，只算亮度、红色占比和变化量。麦克风只算音量，不转文字。
 - 局域网里的其他机器。Athena 不扫描任何东西。

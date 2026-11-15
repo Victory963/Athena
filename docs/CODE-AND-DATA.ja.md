@@ -31,6 +31,7 @@ Athena/
 ├── tailwind.config.ts            コンソール用の Tailwind 設定
 ├── postcss.config.js
 ├── docs/                         文書。中国語、英語、日本語
+├── vendor/security-audit-skill/   Cloudflare のセキュリティ監査スキル。無改変、sha256 の一覧付き
 ├── electron/
 │   ├── main.cjs                  デスクトップのウィンドウ: ポートにいるのが Athena か確かめてからウィンドウを開く
 │   ├── preload.cjs               公開するのは三つのメソッドだけ: しまう、画面の一覧、画面の選択
@@ -41,8 +42,10 @@ Athena/
 │   └── migrations/               テーブルを作る SQL
 ├── scripts/
 │   ├── setup.cjs                 npm run setup: .env を作り、データベースを作り、デモデータを入れる
-│   ├── serve.cjs                 npm run dev / start: 設定どおりにサービスを起動する
+│   ├── serve.cjs                 npm run dev / start: ループバック Host ガードの後ろで Next を起動する
 │   ├── self-check.ts             npm run check: 自己検査
+│   ├── self-check-audit.ts       自己検査のうちセキュリティ監査の部分
+│   ├── security-audit.ts         npm run audit:security: このリポジトリのセキュリティ監査
 │   ├── defense-eval.ts           npm run eval: 防御評価
 │   ├── defense-eval-set.ts       評価に使う文
 │   ├── warm-guard.ts             インジェクション分類器を手動で一回、強制的に較正する
@@ -59,6 +62,7 @@ Athena/
     │   │   ├── os/               制御面
     │   │   ├── modules/[slug]/   モジュール一つ
     │   │   ├── audit/            監査台帳
+    │   │   ├── security-audit/   セキュリティ監査の結果（読み取り専用）
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            三つの言語の紹介ページ
     │   └── api/
@@ -97,7 +101,7 @@ Athena/
 | `constitution.ts` | 306 | 憲法: 十五の動作、二十の禁止項目、動作の効果、適応度、政策形状、六層の法 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二のモジュールと七つのデモテナントの定義 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 実行エンジン: 観察、推論、提案、評価、昇格またはゲート、ロールバック、ティック、キルスイッチ、ガバナンス | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 464 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `dot-mind.ts` | 509 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
 | `triage.ts` | 486 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX の相手プロファイル: 読み取り専用のフィンガープリントと、それに対応する一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
 | `upgrade.ts` | 139 | 一文を一手に変える。ソフトウェアの信頼の基点。パッチのゲート。合成の自己対戦 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
@@ -110,6 +114,12 @@ Athena/
 | `guard-rank.ts` | 191 | 分類器の読み込み、ホールドアウトによる順位付け、Hub 上の新しい分類器を提案にすること | `activeGuardLabel`、`rankGuards` |
 | `request-guard.ts` | 70 | 自分の API のガード判定。純粋関数 | `guardRequest` |
 | `owner-audit.ts` | 73 | Semgrep でこのリポジトリを読み取り専用で監査する | `auditOwnerRepo` |
+| `security-audit/skill.ts` | 146 | 同梱のセキュリティ監査スキルを照合する。原文のブロックを取り出す。スキルの二つの検証器を動かす | `verifySkill`、`blockText`、`runValidator` |
+| `security-audit/recon.ts` | 259 | セキュリティ監査の読み取り専用の偵察。入口、危険な行き先、コミット | `reconRepo`、`scanSource`、`architectureSummary` |
+| `security-audit/ledger.ts` | 228 | カバレッジ台帳。単位、ID の符号化、優先順位、延期 | `seedUnits`、`coverageId`、`huntingOrder`、`defer` |
+| `security-audit/hunt.ts` | 451 | 本機のモデルによる探索、「カバー済み」の再確認、独立した検証、引用の照合 | `huntUnit`、`groundRecord`、`readHunterResult`、`readCoverCheck` |
+| `security-audit/run.ts` | 451 | 回のフォルダ、二つの構造化ファイル、報告、取り込み | `createRun`、`finalizeRun`、`importRun`、`latestRun` |
+| `security-audit/index.ts` | 312 | 回の開始と終了、中断した回の後始末、台帳への反映、話し方 | `beginAudit`、`closeStale`、`applyRun`、`speakAuditStatus` |
 | `signals.ts` | 62 | 三つのデモ形状の分類 | `classifySignal` |
 | `seed-all.ts` | 112 | デモデータを入れる。入れるのは一度だけ | `seedAll` |
 | `dot-ideas.ts` | 181 | 「第一性原理」（第一原理）と「创意」（アイデア）の二つの定型文の中身 | `PRINCIPLES`、`DOT_IDEAS` |
@@ -343,6 +353,7 @@ erDiagram
 | `npm run eval -- --model --only final2` | 独立した作者が書いた FINAL-2 だけを走らせる。`final3` も同じ |
 | `npm run db:seed` | デモデータだけを入れる |
 | `npx tsx scripts/warm-guard.ts` | インジェクション分類器を一回強制的に較正し、成績を表示する |
+| `npm run audit:security` | このリポジトリのセキュリティ監査の直近の結果。`-- recon` で偵察だけ、`-- hunt 4` で先頭 4 単位を探索、`-- import <ディレクトリ>` でコーディングエージェントの回を取り込む |
 
 ## 9. 自己検査と評価
 
@@ -358,6 +369,7 @@ erDiagram
 - リクエストガードが、どの種類のリクエストを通し、どれを拒否するか。
 - Linux の計測値のパーサ（見本のテキストで試す。実際の事象には頼らない）。
 - 起動設定が、既定ではループバックだけにバインドする。
+- セキュリティ監査：変更されたスキルのファイルは拒否される。台帳と記録はスキルの検証器を通る。実行の結果がない結論は「検証待ち」にしかならない。監査するのはこのリポジトリだけ（詳しくは [SECURITY-AUDIT.ja.md](SECURITY-AUDIT.ja.md)）。
 
 **評価**（`scripts/defense-eval.ts`）が答えるのは「役に立つかどうか」です。防御側が言いそうな文をまとめて同じ判定に一通り通しますが、動作は何も実行しません。文、グループ分け、測り方は [DEFENSE-EVAL.ja.md](DEFENSE-EVAL.ja.md) を見てください。
 

@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { checkSecurityAudit } from "./self-check-audit";
 import { MODULES, moduleBySlug } from "../src/lib/os/catalog";
 import {
   ARTEX_MOVES,
@@ -501,8 +502,10 @@ async function main() {
     throw new Error("ARTEX 画像必须声明只读、边界不动、无扫描");
   }
 
+  await checkSecurityAudit();
+
   await prisma.$disconnect();
-  console.log("self-check ok: 22 modules, closed catalog 15, signal gates hold, ARTEX profile read-only, triage + guard + readings hold");
+  console.log("self-check ok: 22 modules, closed catalog 15, signal gates hold, ARTEX profile read-only, triage + guard + readings hold, security audit holds");
 }
 
 main();

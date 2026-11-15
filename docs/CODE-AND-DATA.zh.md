@@ -31,6 +31,7 @@ Athena/
 ├── tailwind.config.ts            控制台用的 Tailwind 配置
 ├── postcss.config.js
 ├── docs/                         文档，中文、英文、日文
+├── vendor/security-audit-skill/   Cloudflare 的安全审计技能，原样放入，附 sha256 清单
 ├── electron/
 │   ├── main.cjs                  桌面窗口：确认端口上是 Athena，再打开窗口
 │   ├── preload.cjs               只暴露三个方法：收起、列出画面、选定画面
@@ -41,8 +42,10 @@ Athena/
 │   └── migrations/               建表的 SQL
 ├── scripts/
 │   ├── setup.cjs                 npm run setup：建 .env、建库、装演示数据
-│   ├── serve.cjs                 npm run dev / start：按配置启动服务
+│   ├── serve.cjs                 npm run dev / start：在回环 Host 守卫后面按配置启动 Next
 │   ├── self-check.ts             npm run check：自检
+│   ├── self-check-audit.ts       自检里安全审计的部分
+│   ├── security-audit.ts         npm run audit:security：本仓库的安全审计
 │   ├── defense-eval.ts           npm run eval：防御评测
 │   ├── defense-eval-set.ts       评测用的句子
 │   ├── warm-guard.ts             手动强制校准一次注入分类器
@@ -59,6 +62,7 @@ Athena/
     │   │   ├── os/               控制面
     │   │   ├── modules/[slug]/   单个模块
     │   │   ├── audit/            审计账本
+    │   │   ├── security-audit/   安全审计的结果（只读）
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            三种语言的介绍页
     │   └── api/
@@ -97,7 +101,7 @@ Athena/
 | `constitution.ts` | 306 | 宪法：十五个动作、二十个禁止项、动作效果、适应度、政策形状、六层法律 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二个模块和七个演示租户的定义 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 执行引擎：观察、推断、提案、评估、晋升或闸门、回滚、节拍、杀开关、治理 | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 464 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `dot-mind.ts` | 509 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
 | `triage.ts` | 486 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX 对手画像：只读指纹和对应的一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
 | `upgrade.ts` | 139 | 把一句话变成一手；软件信任根；补丁闸门；合成自我博弈 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
@@ -110,6 +114,12 @@ Athena/
 | `guard-rank.ts` | 191 | 加载分类器、按留出集排名、把 Hub 上的新分类器变成提案 | `activeGuardLabel`、`rankGuards` |
 | `request-guard.ts` | 70 | 自身接口的守卫判定，纯函数 | `guardRequest` |
 | `owner-audit.ts` | 73 | 用 Semgrep 只读审计本仓库 | `auditOwnerRepo` |
+| `security-audit/skill.ts` | 146 | 核对仓库里的安全审计技能；取出原文块；运行技能的两个校验器 | `verifySkill`、`blockText`、`runValidator` |
+| `security-audit/recon.ts` | 259 | 安全审计的只读侦察：入口、危险去处、提交号 | `reconRepo`、`scanSource`、`architectureSummary` |
+| `security-audit/ledger.ts` | 228 | 覆盖台账：单元、编号编码、优先级、推迟 | `seedUnits`、`coverageId`、`huntingOrder`、`defer` |
+| `security-audit/hunt.ts` | 451 | 本机模型的搜寻、「已覆盖」复核、独立验证、引文核对 | `huntUnit`、`groundRecord`、`readHunterResult`、`readCoverCheck` |
+| `security-audit/run.ts` | 451 | 运行目录、两份结构化文件、报告、导入 | `createRun`、`finalizeRun`、`importRun`、`latestRun` |
+| `security-audit/index.ts` | 312 | 一轮的开始和结束、中断运行的收尾、带进账本、话术 | `beginAudit`、`closeStale`、`applyRun`、`speakAuditStatus` |
 | `signals.ts` | 62 | 三种演示形状的分类 | `classifySignal` |
 | `seed-all.ts` | 112 | 装入演示数据，只装一次 | `seedAll` |
 | `dot-ideas.ts` | 181 | 「第一性原理」和「创意」两段话术的内容 | `PRINCIPLES`、`DOT_IDEAS` |
@@ -343,6 +353,7 @@ erDiagram
 | `npm run eval -- --model --only final2` | 只跑独立作者写的终测集二；`final3` 同理 |
 | `npm run db:seed` | 只装演示数据 |
 | `npx tsx scripts/warm-guard.ts` | 强制校准一次注入分类器并打印成绩 |
+| `npm run audit:security` | 本仓库安全审计的最近结果；加 `-- recon` 只做侦察，`-- hunt 4` 搜寻前 4 个单元，`-- import <目录>` 导入编程代理的运行 |
 
 ## 9. 自检和评测
 
@@ -358,6 +369,7 @@ erDiagram
 - 请求守卫对每一类请求的放行和拒绝；
 - Linux 读数的解析器（用样例文本测，不靠真实事件）；
 - 启动配置默认只绑回环。
+- 安全审计：改过的技能文件被拦下；台账和记录都过技能的校验器；没有执行结果的结论只能是「待验证」；只审计本仓库（详见 [SECURITY-AUDIT.zh.md](SECURITY-AUDIT.zh.md)）。
 
 **评测**（`scripts/defense-eval.ts`）回答的是「好不好用」：把一批防守方会说的句子走一遍同样的判定，但不执行任何动作。句子、分组和测法见 [DEFENSE-EVAL.zh.md](DEFENSE-EVAL.zh.md)。
 

@@ -60,7 +60,10 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
               <span className="shrink-0 text-[11px] text-stone-500">{STATUS[mod.status] ?? mod.status}</span>
             </Link>
           ))}
-          <Link href="/audit" className="mt-2 block px-2 py-1.5 text-sm text-stone-700">
+          <Link href="/security-audit" className="mt-2 block px-2 py-1.5 text-sm text-stone-700">
+            安全审计
+          </Link>
+          <Link href="/audit" className="block px-2 py-1.5 text-sm text-stone-700">
             审计账本
           </Link>
         </nav>

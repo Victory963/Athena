@@ -31,6 +31,7 @@ Athena/
 ├── tailwind.config.ts            Tailwind configuration for the console
 ├── postcss.config.js
 ├── docs/                         docs in Chinese, English and Japanese
+├── vendor/security-audit-skill/   Cloudflare's security-audit skill, unmodified, with a sha256 manifest
 ├── electron/
 │   ├── main.cjs                  desktop window: confirms that Athena is on the port, then opens the window
 │   ├── preload.cjs               exposes only three methods: hide, list screens, choose a screen
@@ -41,8 +42,10 @@ Athena/
 │   └── migrations/               SQL that creates the tables
 ├── scripts/
 │   ├── setup.cjs                 npm run setup: creates .env, creates the database, loads the demo data
-│   ├── serve.cjs                 npm run dev / start: starts the server according to the configuration
+│   ├── serve.cjs                 npm run dev / start: starts Next behind the loopback Host guard
 │   ├── self-check.ts             npm run check: self-check
+│   ├── self-check-audit.ts       the security-audit part of the self-check
+│   ├── security-audit.ts         npm run audit:security: security audit of this repository
 │   ├── defense-eval.ts           npm run eval: defensive evaluation
 │   ├── defense-eval-set.ts       the lines used by the evaluation
 │   ├── warm-guard.ts             forces one calibration of the injection classifier, run by hand
@@ -59,6 +62,7 @@ Athena/
     │   │   ├── os/               control plane
     │   │   ├── modules/[slug]/   a single module
     │   │   ├── audit/            audit ledger
+    │   │   ├── security-audit/   security-audit runs (read-only)
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            introduction pages in three languages
     │   └── api/
@@ -97,7 +101,7 @@ All the defensive logic is in this directory: twenty files.
 | `constitution.ts` | 306 | The constitution: the fifteen actions, twenty forbidden items, action effects, fitness, policy shapes, the six layers of law | `CLOSED_ACTUATORS`, `FORBIDDEN`, `EFFECTS`, `fitnessOf`, `inferPolicy`, `reviewCall`, `planMtd` |
 | `catalog.ts` | 505 | Definitions of the twenty-two modules and the seven demo tenants | `MODULES`, `TENANTS`, `moduleBySlug` |
 | `engine.ts` | 751 | The execution engine: observe, infer, propose, evaluate, promote or gate, roll back, tick, kill switch, governance | `executeLoop`, `tickSim`, `decide`, `evaluateDecision`, `rollbackModule`, `resolveGate`, `setKill`, `decideGovernance` |
-| `dot-mind.ts` | 464 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
+| `dot-mind.ts` | 509 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
 | `triage.ts` | 486 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | The ARTEX adversary profile: read-only fingerprints and the matching moves | `readArtexMove`, `isArtexQuery`, `speakArtexProfile` |
 | `upgrade.ts` | 139 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
@@ -110,6 +114,12 @@ All the defensive logic is in this directory: twenty files.
 | `guard-rank.ts` | 191 | Loads classifiers, ranks them on the holdout, turns new classifiers on the Hub into proposals | `activeGuardLabel`, `rankGuards` |
 | `request-guard.ts` | 70 | The guard decision for Athena's own APIs; a pure function | `guardRequest` |
 | `owner-audit.ts` | 73 | Read-only audit of this repository with Semgrep | `auditOwnerRepo` |
+| `security-audit/skill.ts` | 146 | Checks the vendored security-audit skill; extracts its text blocks; runs its two validators | `verifySkill`, `blockText`, `runValidator` |
+| `security-audit/recon.ts` | 259 | Read-only reconnaissance for the security audit: entry points, dangerous sinks, the commit | `reconRepo`, `scanSource`, `architectureSummary` |
+| `security-audit/ledger.ts` | 228 | The coverage ledger: units, ID encoding, priority, deferral | `seedUnits`, `coverageId`, `huntingOrder`, `defer` |
+| `security-audit/hunt.ts` | 451 | Hunting with the local model, the re-check of "covered", independent verification, quote checks | `huntUnit`, `groundRecord`, `readHunterResult`, `readCoverCheck` |
+| `security-audit/run.ts` | 451 | Run folders, the two structured files, reports, import | `createRun`, `finalizeRun`, `importRun`, `latestRun` |
+| `security-audit/index.ts` | 312 | Starting and closing a run, closing interrupted runs, carrying results onto the ledger, replies | `beginAudit`, `closeStale`, `applyRun`, `speakAuditStatus` |
 | `signals.ts` | 62 | Classification of the three demo shapes | `classifySignal` |
 | `seed-all.ts` | 112 | Loads the demo data, only once | `seedAll` |
 | `dot-ideas.ts` | 181 | The content of the two fixed replies 「第一性原理」 (first principles) and 「创意」 (ideas) | `PRINCIPLES`, `DOT_IDEAS` |
@@ -343,6 +353,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npm run eval -- --model --only final2` | Runs only FINAL-2, written by an independent author; the same for `final3` |
 | `npm run db:seed` | Loads the demo data only |
 | `npx tsx scripts/warm-guard.ts` | Forces one calibration of the injection classifier and prints the scores |
+| `npm run audit:security` | The latest security-audit run of this repository; add `-- recon` for reconnaissance only, `-- hunt 4` to hunt the first 4 units, `-- import <dir>` to import a coding agent's run |
 
 ## 9. Self-check and evaluation
 
@@ -358,6 +369,7 @@ The **self-check** (`scripts/self-check.ts`) is deterministic and needs neither 
 - what the request guard lets through and refuses, for each kind of request;
 - the parsers for Linux readings (tested on sample text, not on real events);
 - the launch configuration binds only to loopback by default.
+- the security audit: a changed skill file is refused; the ledger and the records pass the skill's validators; a conclusion without an execution result can only be needs_validation; only this repository is audited (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)).
 
 The **evaluation** (`scripts/defense-eval.ts`) answers the question "is it actually useful": it runs a batch of lines a defender would say through the same decisions, but executes no action. For the lines, the groups and how they are measured, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md).
 

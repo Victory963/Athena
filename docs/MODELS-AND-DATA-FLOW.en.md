@@ -56,6 +56,7 @@ During the ten minutes in which the breaker holds outbound model calls, steps 2,
 | Answering small talk | The order above; may be a hosted seat | Only what to say; the reply first passes `vetReply`, then `groundReply` sentence by sentence, and made-up specific facts are removed |
 | Proposing a reading for a statement the rules did not recognise | **Local Ollama seats only** (`askLocalSeat`) | It can only choose from eleven fixed categories; its evidence must be words from your own line; you still have to answer 「确认」 (confirm) |
 | Injection check | A local text classifier, not a generative model | It only outputs "normal" or "injection" |
+| Security-audit hunting and verification | **Local Ollama seats only** (`/api/chat` directly, JSON only) | It can cite only files and lines from the source excerpts it was shown, and every quote must match the source; its conclusions can only be needs_validation or rejected, and leads become governance proposals for a person to decide (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)) |
 
 A model never decides a cut. When no model is available, defensive decisions go on as usual (see section 3).
 
@@ -141,6 +142,7 @@ Through Prisma, the server reads and writes the SQLite file `prisma/dev.db` in t
 | --- | --- | --- | --- |
 | Local Ollama, listing the models | `GET http://127.0.0.1:11434/api/tags` | No request body | 2.5 seconds; the result is cached for 30 seconds |
 | Local Ollama, chat | `POST http://127.0.0.1:11434/v1/chat/completions` | System prompt, readings line, your words | Small talk 40 seconds; proposing a reading 35 seconds |
+| Local Ollama, security audit | `POST http://127.0.0.1:11434/api/chat`, `format: json`, temperature 0, context 16,384 | The skill's text, the architecture summary, excerpts of this repository's source | 240 seconds per request |
 | Z.AI | Tries `chat/completions` on `api.z.ai/api/paas/v4`, `api.z.ai/api/coding/paas/v4` and `open.bigmodel.cn/api/paas/v4`, in that order | Same as above, with `Authorization: Bearer` | 40 seconds each |
 | Local GLM server (optional) | `/v1/models` on `GLM_LOCAL_URL`; `/v1/chat/completions` is sent only after it is confirmed to list a GLM model | Same as above | 2.5 seconds and 20 seconds |
 | DeepSeek | `POST https://api.deepseek.com/v1/chat/completions` | Same as above | 40 seconds |
@@ -233,6 +235,7 @@ Athena itself has no analytics or reporting code. When `npm run dev` or the desk
 | `.cache/athena-guard.json` | The injection guard on duty and the scores of the latest calibration | Just delete it; the next calibration rebuilds it |
 | `.cache/hf/` | Classifier weights | Just delete it; the next calibration downloads them again |
 | `.cache/glm-5.2/` | One configuration file from the GLM-5.2 repository and a short note; also the weights, if you ran `npm run glm:install` by hand | Just delete it |
+| `.cache/security-audit/<repository name>/run-N/` | The coverage ledger, structured records and reports of each security-audit run | Delete it; the console's 「安全审计」 (security audit) page then shows nothing |
 | State directory: `%LOCALAPPDATA%\athena\` on Windows, `~/.local/state/athena/` on Linux | `breaker-baseline.json` (the baseline of scheduled task names), `breaker-seen.json` (events already reported), `breaker.json` (firewall rules written and their expiry times) | Just delete them; the next reading builds a new baseline |
 | Local storage of the browser or the desktop shell, key `athena-bots-v1` | The conversations in the left column and the latest 80 messages of each conversation | Delete the conversations in the interface, or clear the browser's site data |
 | `.env` | The database path and the keys you entered | Manage it yourself; do not commit it |
@@ -240,7 +243,7 @@ Athena itself has no analytics or reporting code. When `npm run dev` or the desk
 ## 6. Things that are never read
 
 - The clipboard and the keyboard.
-- File contents. There are only two exceptions, and from them only counts and names are taken: matched lines in the authentication log, and the commands in crontab.
+- File contents. There are only two exceptions, and from them only counts and names are taken: matched lines in the authentication log, and the commands in crontab. Separately, when you ask for a security audit, Athena reads this repository's own source, read-only, and sends excerpts only to the local model; it reads no other folder.
 - Process command-line arguments. Only process names are read.
 - Screen and camera images do not leave the page: inside the page they are shrunk to a 96×54 thumbnail, and only brightness, the share of red and the amount of change are computed. For the microphone, only the volume is computed; nothing is transcribed.
 - Other machines on the local network. Athena does not scan anything.

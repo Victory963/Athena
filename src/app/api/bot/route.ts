@@ -28,6 +28,7 @@ import {
   speakStatus,
   speakSuggestion,
   speakTalk,
+  type DotIntent,
   type DotSpeech,
   type WatchReading,
 } from "@/lib/os/dot-mind";
@@ -36,6 +37,7 @@ import { readPin } from "@/lib/os/guard-roster";
 import { glmStatus } from "@/lib/os/glm-resident";
 import { askDefender, askLocalSeatDetailed, isOffenseTool, isUncensored, speakStack, stackBoard } from "@/lib/os/model-stack";
 import { auditOwnerRepo, auditSpeech } from "@/lib/os/owner-audit";
+import { AUDIT_SCOPE_NOTE, applyRun, auditJob, beginAudit, closeStale, importAgentRun, latestImported, latestRun, speakAuditStarted, speakAuditStatus } from "@/lib/os/security-audit";
 import { groundReply, vetReply } from "@/lib/os/prompt-rules";
 import { FAMILY_MOVE, TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking, type Move } from "@/lib/os/triage";
 import {
@@ -244,6 +246,54 @@ async function recentActions(): Promise<DotSpeech> {
   return { mood: "watching", intent: "status", text: ["账本上最近的动作，从新到旧：", ...lines, "这是账本里的记录，不是凭记忆说的。"].join("\n") };
 }
 
+/**
+ * The security audit of this repository. Reconnaissance and the coverage plan
+ * run in the request; hunting continues in the background. A finished run is
+ * carried onto the ledger once: leads become governance proposals, and
+ * confirmed findings take the one signed action that fits, an internal
+ * disclosure draft. The kill switch stops new hunts and both of those.
+ */
+async function securityAudit(intent: Extract<DotIntent, { kind: "secaudit" }>): Promise<DotSpeech> {
+  if (intent.mode === "elsewhere") return { mood: "gated", intent: "secaudit", text: AUDIT_SCOPE_NOTE };
+  const state = await snapshot();
+  if (intent.mode === "recon" || intent.mode === "hunt") {
+    if (intent.mode === "hunt" && state.killSwitch) {
+      return { mood: "kill", intent: "secaudit", text: "杀开关按着，不启动新的搜寻。看已有的结果不受影响：说「安全审计」。" };
+    }
+    const start = await beginAudit({ hunt: intent.mode === "hunt" ? intent.units : 0, prisma });
+    return start.ok ? { mood: "watching", intent: "secaudit", text: speakAuditStarted(start) } : { mood: "gated", intent: "secaudit", text: start.reason };
+  }
+  let lead = "";
+  if (intent.mode === "import") {
+    const imported = await importAgentRun(null);
+    if (!imported.ok) {
+      return {
+        mood: "gated",
+        intent: "secaudit",
+        text: `没有导入：${imported.reason}。编程代理按技能跑完整审计时，默认把结果放在 ~/security-audit-skill/<仓库名>/run-N；也可以在终端运行 npm run audit:security -- import <目录>。导入前两份结构化文件都要过技能自带的校验器。`,
+      };
+    }
+    lead = `已导入 ${imported.run.name}：两份结构化文件都过了校验器。\n`;
+  }
+  const run = await closeStale(await latestRun());
+  const job = auditJob();
+  const running = Boolean(job && !job.finished && run && job.dir === run.dir);
+  let tail = "";
+  if (run && run.meta.run_status === "in_progress" && !running) tail += "\n这一轮正由另一个进程（例如终端里的 npm run audit:security）在跑。";
+  if (run && run.meta.run_status !== "in_progress") {
+    if (state.killSwitch) tail += "\n杀开关按着：线索没有写成治理提案，也没有落刀。";
+    else {
+      const applied = await applyRun(run, prisma);
+      if (applied.fresh && applied.proposals) tail += `\n${applied.proposals} 条待验证线索已写成待决的治理提案，由人决定，不会自动合并。`;
+      if (applied.fresh && applied.confirmed) {
+        const cut = await engage({ policy: "personalized_from_leak", slug: "disclosure-clock", seen: `安全审计有 ${applied.confirmed} 条已确认的发现` }, { releaseBudget: false });
+        tail += `\n${cut.text}`;
+      }
+    }
+  }
+  return { mood: run ? "watching" : "idle", intent: "secaudit", text: `${lead}${speakAuditStatus(run, job, await latestImported())}${tail}` };
+}
+
 async function groundedStatus(): Promise<DotSpeech> {
   const [state, watch] = await Promise.all([snapshot(), readWatch()]);
   return speakGroundedStatus({
@@ -374,6 +424,7 @@ export async function POST(request: Request) {
       speech = { mood: result.ready ? "watching" : "gated", intent: "audit", text: auditSpeech(result) };
     }
   }
+  else if (intent.kind === "secaudit") speech = await securityAudit(intent);
   else if (intent.kind === "status") speech = intent.asked ? await groundedStatus() : speakStatus(await snapshot());
   else if (intent.kind === "kill") {
     await setKill(prisma, intent.on);

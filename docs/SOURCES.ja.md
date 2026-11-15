@@ -131,6 +131,12 @@ Athena は、下の表にある生成モデルを、どれも自動ではダウ�
 | `sharp` | 0.35.5 | Apache-2.0 | `@huggingface/transformers` の画像処理の依存 |
 | `@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later | `sharp` の Linux x64 向けのビルド済みライブラリ。ほかのシステムでは、それぞれに対応する `@img/sharp-libvips-*` パッケージが入ります |
 
+### リポジトリに同梱し、npm では入れないもの
+
+| 名前 | アドレス | ライセンス | 使い道 | 確認 |
+| --- | --- | --- | --- | --- |
+| security-audit-skill | https://github.com/cloudflare/security-audit-skill | MIT（確認済み。`vendor/security-audit-skill/LICENSE` を参照） | `vendor/security-audit-skill/` に無改変で置き、コミット `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`（2026-09-14）に固定。セキュリティ監査は、その方法と攻撃クラスの原文をプロンプトに入れ、記録の形式と二つの検証器を使う。毎回の開始前に 22 ファイルの sha256 を照合する | 開発中にもこれに従ってこのリポジトリを一度監査した。[SECURITY-AUDIT.ja.md](SECURITY-AUDIT.ja.md) を参照 |
+
 ## 8. 任意のツール（Athena には付属しません）
 
 | 名前 | アドレス | ライセンス | 用途 | 確認 |

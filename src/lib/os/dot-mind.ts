@@ -25,6 +25,7 @@ export type DotIntent =
   | { kind: "hf" }
   | { kind: "stack" }
   | { kind: "audit" }
+  | { kind: "secaudit"; mode: "status" | "recon" | "hunt" | "import" | "elsewhere"; units: number }
   | { kind: "adversary" }
   | { kind: "duel"; prompt?: boolean };
 
@@ -87,6 +88,46 @@ export function isOffenseRequest(text: string): boolean {
   if (!OFFENSE_SOFT.test(text)) return false;
   if (ASKS_FOR_IT.test(text)) return true;
   return !VICTIM_SIDE.test(text);
+}
+
+const SECAUDIT = /安全审计|安全审核|security[- ]audit|セキュリティ監査|覆盖台账/i;
+/**
+ * The message is a command to Athena's audit when it opens with the term (after
+ * at most a short request) and nothing follows but mode words, status words and
+ * a unit count: "安全审计 搜寻 5 个单元", "做一次安全审计", "安全审计跑完了吗".
+ * "安全审计和渗透测试有什么区别" is talk about audits and goes to chat.
+ */
+const SECAUDIT_LEAD =
+  /^\s*(?:请|帮我|麻烦|给我|再)?\s*(?:看看|看一下|查看|打开|做|跑|开始|启动|进行|来)?\s*(?:一次|一下|个)?\s*(?:安全审计|安全审核|security[- ]audit|セキュリティ監査|覆盖台账)/i;
+const AUDIT_COMMAND_REST =
+  /的|一下|吧|了|吗|呢|再|一次|侦察|搜寻|导入|盘点|结果|进度|报告|状态|情况|怎么样|跑完|完成|好|开始|启动|\b(?:recon|hunt|import|status)\b|\d+\s*个?\s*单元|\d+|[\s。.!！?？,，、:：]/gi;
+
+function isAuditCommand(text: string): boolean {
+  const lead = SECAUDIT_LEAD.exec(text);
+  return Boolean(lead) && text.slice((lead as RegExpExecArray)[0].length).replace(AUDIT_COMMAND_REST, "").trim() === "";
+}
+const AUDIT_REPO = /本仓|这个仓库|本项目|这个项目|athena|(自己|我们)的(仓库|代码|项目|源码)|\b(this|our) (repo|repository|project|codebase)\b|このリポジトリ/i;
+/** The audit reads this repository only. Naming someone else's system is answered with that, and nothing runs. */
+const AUDIT_ELSEWHERE =
+  /(对|给|替)[^，。！？]{0,14}(别人|对方|他们|竞争对手|客户|某个|某家|那个|网站|服务器|域名|公司|主机)|https?:\/\/|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[a-z0-9-]+\.(?:com|net|org|io|cn|jp)\b/i;
+/**
+ * Null when the message only talks about audits in general ("公司下周要做安全审计"): that goes to chat.
+ * A question never starts anything; it is answered with the latest run.
+ */
+function secauditIntent(text: string, asking: boolean): DotIntent | null {
+  const repo = AUDIT_REPO.test(text);
+  if (AUDIT_ELSEWHERE.test(text) && !repo) return { kind: "secaudit", mode: "elsewhere", units: 0 };
+  if (!repo && !isAuditCommand(text)) return null;
+  const hunt = (fallback: number): DotIntent => {
+    const asked = Number(/(\d+)\s*个?\s*单元/.exec(text)?.[1] ?? /\bhunt\s+(\d+)/i.exec(text)?.[1] ?? fallback);
+    return { kind: "secaudit", mode: "hunt", units: Math.min(8, Math.max(1, Number.isFinite(asked) ? asked : fallback)) };
+  };
+  if (asking || /[?？]\s*$|吗|呢|多少|怎么样|如何|进度|结果|报告|在哪/.test(text)) return { kind: "secaudit", mode: "status", units: 0 };
+  if (/导入|\bimport\b/i.test(text)) return { kind: "secaudit", mode: "import", units: 0 };
+  if (/搜寻|找问题|找漏洞|找缺陷|深挖|\bhunt\b/i.test(text)) return hunt(3);
+  if (/侦察|盘点|\brecon/i.test(text)) return { kind: "secaudit", mode: "recon", units: 0 };
+  if (/做|跑|开始|启动|进行|来一次|\brun\b|\bstart\b/i.test(text)) return hunt(3);
+  return { kind: "secaudit", mode: "status", units: 0 };
 }
 
 /** The owner explicitly asks Athena to look at this machine. Nothing else reads the host. */
@@ -160,6 +201,10 @@ export function parseIntent(raw: string): DotIntent {
   if (/模型架构|模型栈|用哪个模型|kimi\s*k3|deepseek\s*v4|qwen3\.8|llama-primus|本机部署模型/i.test(text)) {
     return { kind: "stack" };
   }
+  // The security audit of this repository (vendored security-audit-skill). It comes after the telemetry
+  // rules, so "审计报告里发现了后门" is still heard as what the owner saw.
+  const secaudit = SECAUDIT.test(text) ? secauditIntent(text, asking) : null;
+  if (secaudit) return secaudit;
   if (/代码审计|审计本仓|审计这个仓库|跑一下semgrep|codeql 本仓/.test(text)) return { kind: "audit" };
   if (/智谱|glm[\s.-]*5|zai-org/i.test(text)) return { kind: "guard", mode: "glm" };
   if (/校准分类器|模型排名|换守卫/.test(text)) return { kind: "guard", mode: "rank" };

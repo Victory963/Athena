@@ -131,6 +131,12 @@ Indirect dependencies worth mentioning separately:
 | `sharp` | 0.35.5 | Apache-2.0 | Image dependency of `@huggingface/transformers` |
 | `@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later | Prebuilt library for `sharp` on Linux x64; other systems install the matching `@img/sharp-libvips-*` package |
 
+### Bundled with the repository, not installed through npm
+
+| Name | Address | License | Where it is used | Checked |
+| --- | --- | --- | --- | --- |
+| security-audit-skill | https://github.com/cloudflare/security-audit-skill | MIT (verified, see `vendor/security-audit-skill/LICENSE`) | Kept unmodified in `vendor/security-audit-skill/`, pinned to commit `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8` (2026-09-14). The security audit puts its method and attack-class text into prompts and uses its record format and its two validators; the sha256 of all 22 files is checked before every run | This repository was also audited once with it during development; see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md) |
+
 ## 8. Optional tools, not bundled with Athena
 
 | Name | Address | Licence | Where it is used | Checked |

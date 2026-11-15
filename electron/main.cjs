@@ -80,13 +80,15 @@ async function ensureServer() {
     if (seen !== "down") return seen;
   }
   try {
-    child = spawn(process.platform === "win32" ? "npx.cmd" : "npx", CONFIG.nextArgs("dev"), {
+    // Start scripts/serve.cjs with this Node, not `npx next dev`: the server
+    // then sits behind the loopback Host guard (serve.cjs covers Next's own
+    // development endpoints), and nothing is fetched from the npm registry.
+    child = spawn(process.execPath, [path.join(ROOT, "scripts", "serve.cjs"), "dev"], {
       cwd: ROOT,
       // Same as scripts/serve.cjs: Next's anonymous usage telemetry stays off unless the owner turns it on.
       env: { ...process.env, NEXT_TELEMETRY_DISABLED: process.env.NEXT_TELEMETRY_DISABLED ?? "1" },
       stdio: "ignore",
       windowsHide: true,
-      shell: process.platform === "win32",
     });
   } catch {
     return "down";

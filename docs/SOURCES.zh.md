@@ -131,6 +131,12 @@ Athena 不会自动下载下表里的任何生成式模型。规模是模型卡�
 | `sharp` | 0.35.5 | Apache-2.0 | `@huggingface/transformers` 的图像依赖 |
 | `@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later | `sharp` 在 Linux x64 上的预编译库；其他系统装的是对应的 `@img/sharp-libvips-*` 包 |
 
+### 随仓库附带、不经 npm 安装
+
+| 名称 | 地址 | 许可证 | 用在哪里 | 核对 |
+| --- | --- | --- | --- | --- |
+| security-audit-skill | https://github.com/cloudflare/security-audit-skill | MIT（已核对，见 `vendor/security-audit-skill/LICENSE`） | 原样放在 `vendor/security-audit-skill/`，固定在提交 `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`（2026-09-14）。安全审计把它的方法和攻击类别原文放进提示词，用它的记录格式和两个校验器；每一轮开始前核对 22 个文件的 sha256 | 开发期也按它完整审计过本仓库一次，见 [SECURITY-AUDIT.zh.md](SECURITY-AUDIT.zh.md) |
+
 ## 8. 可选工具，Athena 不自带
 
 | 名称 | 地址 | 许可证 | 用在哪里 | 核对 |
