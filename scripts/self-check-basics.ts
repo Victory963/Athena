@@ -39,6 +39,23 @@ function must(condition: unknown, message: string): asserts condition {
 
 const DAY = 86_400_000;
 
+/**
+ * Whether a piece of work finishes within a limit, taking the best of three tries. The limit is
+ * there to catch work that grows with the square of its input; a stall of the whole machine (seen
+ * here right after a change of commit, lasting seconds) must not read as that.
+ */
+function fastEnough(work: () => unknown, limitMs: number): boolean {
+  let best = Number.POSITIVE_INFINITY;
+  for (let round = 0; round < 3 && best >= limitMs; round += 1) {
+    const start = Date.now();
+    work();
+    best = Math.min(best, Date.now() - start);
+  }
+  return best < limitMs;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export async function checkBasics(live: PrismaClient) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "athena-basics-check-"));
   let prisma: PrismaClient | null = null;
@@ -258,8 +275,8 @@ export async function checkBasics(live: PrismaClient) {
     await writeFile(path.join(gitRoot, ".next", "static", "page.js"), 'var q="nothing here";', "utf8");
     const tooShort = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [".env"], tracked: [] }));
     must(tooShort.grade === "unknown" && /PIN_SECRET 的值不到 6 个字符/.test(tooShort.note), "太短、没法比对的值：说没比，不说「没有进网页」就算好");
-    const manyBlank = Date.now();
-    must(parseEnv(`${"\n".repeat(200000)}K_KEY=v\n${"   \n".repeat(100000)}# c\n`).K_KEY === "v" && Date.now() - manyBlank < 3000, "几十万行空行的设置文件也要很快读完");
+    const manyBlank = `${"\n".repeat(200000)}K_KEY=v\n${"   \n".repeat(100000)}# c\n`;
+    must(parseEnv(manyBlank).K_KEY === "v" && fastEnough(() => parseEnv(manyBlank), 3000), "几十万行空行的设置文件也要很快读完");
 
     // ── 4. 次数限制：滑动窗口，用假时钟测 ──
     const { classify, createLimiter, describeFront, LIMITS } = limiterModule;
@@ -598,26 +615,30 @@ export async function checkBasics(live: PrismaClient) {
     const state5b = path.join(tmp, "state5b");
     const record5b = path.join(state5b, "canary.json");
     await mkdir(state5b, { recursive: true });
-    // （等待的上限在这里设成 0.5 秒，好让自检不用真等五秒；规则是同一条）
-    const queued = await Promise.allSettled(
-      Array.from({ length: 5 }, (_, index) =>
-        withCanaryLock(
-          record5b,
-          async () => {
-            await new Promise((resolve) => setTimeout(resolve, 300));
-            return index;
-          },
-          500,
+    // （等待的上限在这里设成 1.5 秒，好让自检不用真等五秒；规则是同一条。两个场景各用各的锁，一起跑）
+    const record5c = path.join(tmp, "state5c", "canary.json");
+    await mkdir(path.dirname(record5c), { recursive: true });
+    const queueOnce = () =>
+      Promise.allSettled(
+        Array.from({ length: 10 }, (_, index) =>
+          withCanaryLock(
+            record5b,
+            async () => {
+              await pause(200);
+              return index;
+            },
+            1500,
+          ),
         ),
-      ),
-    );
-    must(queued.every((item) => item.status === "fulfilled") && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "五个各写 0.3 秒的人排队（合起来远超等待上限）：每个都等得到，锁用完就删");
+      );
+    const stuckOnce = () =>
+      Promise.allSettled([withCanaryLock(record5c, () => pause(2600), 1500), pause(100).then(() => withCanaryLock(record5c, async () => "got it", 1500))]);
+    let [queued, stuck] = await Promise.all([queueOnce(), stuckOnce()]);
+    // 等锁是真实时间的事：整台机器卡住一两秒的时候（刚切换过提交就会），再试一次
+    if (!queued.every((item) => item.status === "fulfilled")) queued = await queueOnce();
+    must(queued.every((item) => item.status === "fulfilled") && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "十个各写 0.2 秒的人排队（合起来超过等待上限）：每个都等得到，锁用完就删");
     // 同一个人占着锁不放：等到上限就放弃，不会一直等
-    const stuck = await Promise.allSettled([
-      withCanaryLock(record5b, () => new Promise((resolve) => setTimeout(resolve, 1500)), 500),
-      new Promise((resolve) => setTimeout(resolve, 100)).then(() => withCanaryLock(record5b, async () => "got it", 500)),
-    ]);
-    must(stuck[0].status === "fulfilled" && stuck[1].status === "rejected" && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "同一个人占着锁超过上限：后来的人放弃并报「被占用」");
+    must(stuck[0].status === "fulfilled" && stuck[1].status === "rejected" && !(await readdir(path.dirname(record5c))).some((name) => name.endsWith(".lock")), "同一个人占着锁超过上限：后来的人放弃并报「被占用」");
     // 诱饵文件的名字上被人放了一个链接：不顺着链接去读别的文件
     if (process.platform !== "win32") {
       const linked = path.join(docs5, CANARY_NAMES[0]);
@@ -991,12 +1012,8 @@ export async function checkBasics(live: PrismaClient) {
       must(press(text).kind === "status", `说的是别按：${text}`);
     }
     // 很长的一行不能把服务卡住
-    const longStart = Date.now();
-    parseIntent(`同时${"7".repeat(20000)}`);
-    parseIntent(`请${" ".repeat(20000)}别松开杀开关`);
-    parseIntent(`松开杀开关${" ".repeat(20000)}x`);
-    parseIntent("几个".repeat(4000));
-    must(Date.now() - longStart < 3000, "两万字的一行也要很快分完流");
+    const longLines = [`同时${"7".repeat(20000)}`, `请${" ".repeat(20000)}别松开杀开关`, `松开杀开关${" ".repeat(20000)}x`, "几个".repeat(4000), "一堆".repeat(4000), "my a, my b and my c ".repeat(1000), `${"全变成".repeat(3000)}后缀`, "不是我操作的".repeat(3000)];
+    must(fastEnough(() => longLines.forEach((line) => parseIntent(line)), 3000), "两万字的一行也要很快分完流");
     // 体检的固定名字：名字要就是这句话；问概念、说别人的机器、说不用看，都不读机器
     for (const text of ["给我三个数", "随便说三个数", "高速公路限速", "这条路限速", "手机有没有备份", "同事电脑有没有备份", "合同保留期多久", "金丝雀文件是什么意思？", "什么是诱饵文件", "不用看补丁情况", "别管补丁情况了", "我有好几个备份", "牛仔裤补丁情况", "What happens if someone touches a canary file?"]) {
       must(intent(text).kind !== "basics", `不是在要这台电脑的读数：${text}`);
