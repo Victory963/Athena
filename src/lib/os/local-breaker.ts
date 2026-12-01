@@ -19,8 +19,8 @@ export type BreakerReading = {
 };
 
 export type BreakerDecision = {
-  kind: "user" | "task" | "start" | "logon" | "canary";
-  slug: "moving-target" | "vendor-breaker" | "passkey-factory" | "ransom-shell";
+  kind: "user" | "task" | "start" | "logon" | "canary" | "door";
+  slug: "moving-target" | "vendor-breaker" | "passkey-factory" | "ransom-shell" | "antibody-plane" | "id-incinerator";
   policy: PolicyClass;
   seen: string;
   fact: string;

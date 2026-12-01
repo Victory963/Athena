@@ -63,6 +63,9 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
           <Link href="/basics" className="mt-2 block px-2 py-1.5 text-sm text-stone-700">
             基本功体检
           </Link>
+          <Link href="/playbooks" className="block px-2 py-1.5 text-sm text-stone-700">
+            防护剧本
+          </Link>
           <Link href="/security-audit" className="block px-2 py-1.5 text-sm text-stone-700">
             安全审计
           </Link>

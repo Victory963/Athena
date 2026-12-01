@@ -20,6 +20,12 @@
  * files and the coverage record keep going with no window on screen.
  * ATHENA_HEADLESS_WATCH=0 turns that off.
  *
+ * And one more: the door keeps count of who knocks (scripts/door-watch.cjs). A request for one of
+ * a few decoy addresses that no Athena page uses is answered slowly with a worthless page, a caller
+ * with the default user agent of an automated intrusion framework is refused, and both are noted for
+ * the watch. ATHENA_DECOYS=0 keeps the counting and the notes and turns the decoy pages and the
+ * refusal off.
+ *
  * No shell and no npx, so it behaves the same on Windows, macOS and Linux.
  */
 const crypto = require("crypto");
@@ -28,6 +34,7 @@ const path = require("path");
 const next = require("next");
 const { launchConfig } = require("../electron/launch-config.cjs");
 const { createLimiter, describeFront } = require("./rate-limit.cjs");
+const { createDoorWatch } = require("./door-watch.cjs");
 
 // Kept in step with LOOPBACK_HOST in src/lib/os/request-guard.ts.
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
@@ -144,6 +151,8 @@ function start() {
   process.env.NEXT_TELEMETRY_DISABLED = process.env.NEXT_TELEMETRY_DISABLED ?? "1";
   const limiter = createLimiter();
   const front = describeFront();
+  const door = createDoorWatch();
+  const decoys = process.env.ATHENA_DECOYS !== "0";
   // The app reads this to report, in the basics check, that the front guard and the limits are in place.
   process.env.ATHENA_FRONT = front;
   process.env.ATHENA_LISTEN_PORT = String(config.port);
@@ -179,6 +188,33 @@ function start() {
         const internal = isInternal(req);
         // The app never sees this header, whoever sent it.
         delete req.headers[INTERNAL_HEADER];
+        if (!internal) {
+          // Who knocks: counted for every request, before the limiter, so that a caller working through
+          // decoy addresses neither spends the owner's allowance nor hides behind it.
+          const noticed = door.arrive({ pathname, url: req.url, userAgent: req.headers["user-agent"], authorization: req.headers.authorization, cookie: req.headers.cookie, apiKey: req.headers["x-api-key"], answer: decoys });
+          if (noticed.action === "decoy") {
+            // The page that answers must not say whose door this is.
+            res.removeHeader("x-athena-front");
+            door.tarpit(noticed, (page) => {
+              if (res.writableEnded || res.destroyed) return;
+              res.writeHead(page.status, { "content-type": page.type, "cache-control": "no-store" });
+              res.end(page.body);
+            });
+            return;
+          }
+          if (noticed.action === "decoy-busy") {
+            res.removeHeader("x-athena-front");
+            res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+            res.end("Not found\n");
+            return;
+          }
+          if (noticed.action === "refuse") {
+            res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ error: "这个请求带着自动化攻击框架默认的用户代理。Athena 不回应它。" }));
+            return;
+          }
+          res.on("finish", () => door.leave(res.statusCode));
+        }
         const verdict = internal ? { ok: true } : limiter.check(req.method, pathname, callerKey(req.socket.remoteAddress));
         if (!verdict.ok) {
           res.statusCode = 429;
@@ -210,6 +246,7 @@ function start() {
       for (const signal of ["SIGINT", "SIGTERM"]) {
         process.on(signal, () => {
           if (watch) clearInterval(watch);
+          door.save();
           server.close();
           process.exit(0);
         });

@@ -60,6 +60,9 @@ import {
   unclaimBreaker,
   type BreakerDecision,
 } from "@/lib/os/local-breaker";
+import { listSessions, runPlaybook, speakGlance, type Glance, type PlaybookName, type SessionStatus } from "@/lib/os/playbook";
+import { decideDoor, readDoorSigns } from "@/lib/os/playbook/door";
+import type { Verdict } from "@/lib/os/playbook/posture";
 import { readOpponentMove, reviewCall } from "@/lib/os/upgrade";
 import { ACTUATOR_LABEL, fitnessOf, planMtd, type PolicyClass } from "@/lib/os/constitution";
 
@@ -78,6 +81,24 @@ export const dynamic = "force-dynamic";
 let pendingMove: { move: Move; at: number; typed?: boolean } | null = null;
 const PENDING_TTL_MS = 3 * 60 * 1000;
 const SAYS_CONFIRM = /^(确认|确定|確認(します)?|確定|按这个(处理|来)|就这么办|落刀|confirm)[!！。.\s]*$/i;
+/**
+ * The playbooks from the chat. A threat report is never taken here (the page and the terminal take
+ * it); the chat says how, shows the last run, or runs the one playbook that needs no report.
+ */
+async function playbookAnswer(ask: "paths" | "last" | "how"): Promise<DotSpeech> {
+  const how = "防护剧本：给一份威胁报告，得到四个回答（对方做了什么、我暴露吗、我看得见吗、先修什么）。报告的正文在控制台的「防护剧本」页贴进去，或者在终端运行 npm run playbook -- protect 报告.txt。对话里不收报告：报告里会点名攻击工具，那样的话在这里一律被拒绝。";
+  if (ask === "paths") {
+    // Asked for by name: the owner's consent to read this machine's own configuration.
+    const port = Number(process.env.ATHENA_LISTEN_PORT);
+    const result = await runPlaybook({ prisma, name: "identify-attack-paths", athenaPort: Number.isInteger(port) && port > 0 ? port : null });
+    return { mood: "watching", intent: "playbook", text: `${speakGlance(result)}\n完整的报告在控制台的「防护剧本」页${result.id ? `（会话 ${result.id}）` : ""}。` };
+  }
+  const last = (await listSessions(prisma, 1))[0];
+  if (!last) return { mood: "idle", intent: "playbook", text: `${how}\n还没有做过会话。` };
+  const told = speakGlance({ title: last.title, status: last.status as SessionStatus, verdict: last.verdict as Verdict | null, glance: JSON.parse(last.glance) as Glance, playbook: last.playbook as PlaybookName });
+  return { mood: "idle", intent: "playbook", text: ask === "last" ? `最近一次（${last.startedAt.toISOString().slice(0, 16).replace("T", " ")}）：\n${told}` : `${how}\n\n最近一次：\n${told}` };
+}
+
 /** A typed line is a few sentences. Anything longer is cut before it is read: every rule below reads the whole line. */
 const MESSAGE_MAX = 8000;
 
@@ -397,7 +418,9 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
   // The burst of failed sign-ins is only in view for a minute, so it goes ahead of what stays in view
   // (an account, a task, a start item): taken one per reading, it used to be gone before its turn came.
   const decided = decideBreakers(reading);
-  const others = [...decided.filter((item) => item.kind === "logon"), ...decided.filter((item) => item.kind !== "logon")];
+  // What the front server noticed at Athena's own door goes through the same steps as every other finding.
+  const door = decideDoor(await readDoorSigns(stateDir()).catch(() => []));
+  const others = [...decided.filter((item) => item.kind === "logon"), ...door, ...decided.filter((item) => item.kind !== "logon")];
   // The readings above can take seconds. The kill switch is looked at again before anything is done,
   // so a press made in the meantime is honoured.
   const state = trips.length || others.length ? await snapshot() : before;
@@ -465,7 +488,7 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
       const blocked = block === "blocked";
       // The other breaker findings can change this computer (a firewall rule). A canary trip changes
       // nothing here, so its cut carries the usual note that it is a line on the demo ledger.
-      const speech = await engage({ policy: decision.policy, slug: decision.slug, seen: decision.seen }, { releaseBudget: false, ledgerNote: decision.kind === "canary" });
+      const speech = await engage({ policy: decision.policy, slug: decision.slug, seen: decision.seen }, { releaseBudget: false, ledgerNote: decision.kind === "canary" || decision.kind === "door" });
       if (speech.mood === "kill") {
         await release();
         continue;
@@ -482,7 +505,7 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
               : "这台系统上我不写防火墙规则，只记下了来源。"
         : "";
       // The task, start-item and credential facts already say nothing was deleted; say it once.
-      const kept = decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
+      const kept = decision.kind === "door" || decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
       told.push({
         text: `${decision.fact}${net}对外模型调用先停。${speech.text}${kept}`,
         finding: {
@@ -672,6 +695,7 @@ export async function POST(request: Request) {
     const worst = report.items.some((item) => item.grade === "action") ? "gated" : "watching";
     speech = { mood: worst, intent: "basics", text: speakBasics(report, intent.only) };
   }
+  else if (intent.kind === "playbook") speech = await playbookAnswer(intent.ask);
   else if (intent.kind === "status") speech = intent.asked ? await groundedStatus() : speakStatus(await snapshot());
   else if (intent.kind === "kill") {
     await setKill(prisma, intent.on);

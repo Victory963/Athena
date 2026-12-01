@@ -28,6 +28,7 @@ export type DotIntent =
   | { kind: "secaudit"; mode: "status" | "recon" | "hunt" | "import" | "elsewhere"; units: number }
   | { kind: "adversary" }
   | { kind: "basics"; only: BasicsTopic | null }
+  | { kind: "playbook"; ask: "paths" | "last" | "how" }
   | { kind: "duel"; prompt?: boolean };
 
 /** The items of the basics check. Kept as plain strings here: this file is also read by the page. */
@@ -235,6 +236,9 @@ function itemQuestion(text: string, asking: boolean): DotIntent | null {
   // Two items in one question: the whole check answers both.
   return { kind: "basics", only: topics.length === 1 ? topics[0] : null };
 }
+
+/** The whole line is a playbook's name, with at most a request word before it and "的结果" after it. "攻击路径是什么" is a question and stays talk. */
+const PLAYBOOK_LINE = /^(?:请|帮我|给我|麻烦)?(?:看看|看一下|看|盘点|跑一下|跑|做一下|做|打开)?(防护剧本|威胁剧本|剧本会话|上次的?(?:防护)?剧本|最近的?(?:防护)?剧本|攻击路径|威胁防护)(?:的?(?:结果|情况|会话))?[。.!！\s]*$/;
 
 /** Any mention of the kill switch. A line that holds one is never taken for a request about the check. */
 const KILL_WORDS = /杀开关|kill ?switch|松开杀|恢复运行|unkill/i;
@@ -488,6 +492,13 @@ export function parseIntent(raw: string): DotIntent {
     // steps aside for a tick or a module run further down.
   const basics = basicsIntent(text, asking) ?? itemQuestion(text, asking);
   if (basics) return basics;
+
+  // The playbooks, by name and nothing else. A threat report itself never comes through the chat:
+  // reports name attack tools, and a line that names them stops at the refuse gate above, as it must.
+  // The report is given on the playbooks page or in the terminal; here the owner can ask how, ask
+  // for the last run, or ask for the one playbook that needs no report.
+  const playbook = PLAYBOOK_LINE.exec(text);
+  if (playbook) return { kind: "playbook", ask: /攻击路径/.test(playbook[1]) ? "paths" : /上次|最近|会话/.test(playbook[1]) ? "last" : "how" };
 
   if (asksToSeeHost(text)) return { kind: "host" };
   if (/次世代|防御架构升级|升级方案/.test(text)) return { kind: "duel", prompt: true };
