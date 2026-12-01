@@ -49,6 +49,8 @@ Athena/
 │   ├── basics.ts                 npm run basics: 基本対策の点検、台帳のバックアップ、見張り用ファイル
 │   ├── rate-limit.cjs            前段サーバーが使う回数制限
 │   ├── self-check-basics.ts      自己検査のうち基本対策の点検の部分
+│   ├── basics-eval.ts            npm run eval:basics：点検の頼み方と報告の振り分けの確認
+│   ├── basics-eval-set.ts        見ずに書かれ、凍結した取り置きの試験セット。3 セット
 │   ├── defense-eval.ts           npm run eval: 防御評価
 │   ├── defense-eval-set.ts       評価に使う文
 │   ├── warm-guard.ts             インジェクション分類器を手動で一回、強制的に較正する
@@ -74,6 +76,7 @@ Athena/
     │       ├── status/           読み取り専用: システムの状態
     │       ├── audit/export/     読み取り専用: 監査の書き出し
     │       ├── kill/             キルスイッチを押す、または離す
+    │       ├── kill/on/          キルスイッチを押すことだけができる。回数の制限なし
     │       ├── governance/       ガバナンス提案を承認または却下する
     │       ├── modules/[slug]/run/  モジュールを一つ走らせる
     │       ├── signals/          デモの形状を一つ分類するだけ
@@ -105,14 +108,14 @@ Athena/
 | `constitution.ts` | 306 | 憲法: 十五の動作、二十の禁止項目、動作の効果、適応度、政策形状、六層の法 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二のモジュールと七つのデモテナントの定義 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 実行エンジン: 観察、推論、提案、評価、昇格またはゲート、ロールバック、ティック、キルスイッチ、ガバナンス | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 545 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
-| `triage.ts` | 513 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 782 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 768 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX の相手プロファイル: 読み取り専用のフィンガープリントと、それに対応する一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
-| `upgrade.ts` | 139 | 一文を一手に変える。ソフトウェアの信頼の基点。パッチのゲート。合成の自己対戦 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
+| `upgrade.ts` | 142 | 一文を一手に変える。ソフトウェアの信頼の基点。パッチのゲート。合成の自己対戦 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
 | `model-stack.ts` | 343 | 五席のモデルスタック: 誰が在席しているか、どの席を選ぶか、どう聞くか | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
 | `glm-resident.ts` | 233 | 智譜 GLM の経路。本機 GLM サービスの身元確認。GLM-5.2 のウェイトの登録 | `askGlm`、`glmStatus`、`localGlmReady` |
 | `prompt-rules.ts` | 197 | 会話のプロンプトにある二種類の質問と、必ず守る規則。返答全体の検証と、一文ごとの検証 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
-| `local-breaker.ts` | 691 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `local-breaker.ts` | 755 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
 | `host-sense.ts` | 205 | ホストの検知: プロセス数、待ち受けポート、メモリ、ディスク | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
 | `guard-roster.ts` | 130 | インジェクション・ガードの閉じた名簿、本機の語彙表、凍結したホールドアウト、在席の記録 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
 | `guard-rank.ts` | 191 | 分類器の読み込み、ホールドアウトによる順位付け、Hub 上の新しい分類器を提案にすること | `activeGuardLabel`、`rankGuards` |
@@ -124,16 +127,18 @@ Athena/
 | `security-audit/hunt.ts` | 458 | 本機のモデルによる探索、「カバー済み」の再確認、独立した検証、引用の照合 | `huntUnit`、`groundRecord`、`readHunterResult`、`readCoverCheck` |
 | `security-audit/run.ts` | 451 | 回のフォルダ、二つの構造化ファイル、報告、取り込み | `createRun`、`finalizeRun`、`importRun`、`latestRun` |
 | `security-audit/index.ts` | 358 | 回の開始と終了、中断した回の後始末、台帳への反映、話し方 | `beginAudit`、`closeStale`、`applyRun`、`speakAuditStatus` |
-| `basics/index.ts` | 315 | 基本対策の点検：10 項目をまとめ、「先にこの数件」を並べ、台帳に書き、返答を作る | `runBasics`、`speakBasics`、`latestStored`、`parseFront` |
-| `basics/exposure.ts` | 264 | このコンピュータ自身の待ち受けポート：読み取り、分類、「影響 × 届きやすさ」での順位づけ | `readExposure`、`rankExposure`、`parseSsProcesses`、`parseWindowsListeners` |
-| `basics/patch.ts` | 235 | パッチの計測と評価。更新がいつから待っているかを覚える | `readPatch`、`gradePatch`、`notePending` |
-| `basics/backup.ts` | 336 | 台帳のスナップショット、sha256 の一覧、任意の暗号化、復元の演習、バックアップの状況 | `createBackup`、`verifyBackup`、`backupPosture` |
-| `basics/canary.ts` | 182 | 見張り用ファイル：設置、確認、置き直し、作動の判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
-| `basics/credentials.ts` | 204 | `.env`、ビルド成果物、ソースの認証情報の確認。名前と位置だけを伝える | `readCredentials`、`scanSourceSecrets`、`findBundleLeaks` |
+| `basics/index.ts` | 377 | 基本対策の点検：10 項目をまとめ、「先にこの数件」を並べ、台帳に書き、返答を作る | `runBasics`、`speakBasics`、`latestStored`、`parseFront` |
+| `basics/exposure.ts` | 374 | このコンピュータ自身の待ち受けポート：読み取り、分類、「影響 × 届きやすさ」での順位づけ | `readExposure`、`rankExposure`、`parseSsProcesses`、`parseWindowsListeners` |
+| `basics/patch.ts` | 295 | パッチの計測と評価。更新がいつから待っているかを覚える | `readPatch`、`gradePatch`、`notePending` |
+| `basics/backup.ts` | 395 | 台帳のスナップショット、sha256 の一覧、任意の暗号化、復元の演習、バックアップの状況 | `createBackup`、`verifyBackup`、`backupPosture` |
+| `basics/canary.ts` | 473 | 見張り用ファイルとその一覧：設置、確認、置き直し、ファイルごとの作動の判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
+| `basics/credentials.ts` | 469 | `.env`、ビルド成果物、ソースの認証情報の確認。名前と位置だけを伝える | `readCredentials`、`scanSourceSecrets`、`findBundleLeaks` |
 | `basics/coverage.ts` | 112 | 見張りの時間単位の記録 | `noteBeat`、`readCoverage` |
 | `basics/retention.ts` | 80 | 保存期限の計測。明示的な片付け | `readRetention`、`pruneExpired` |
 | `basics/metrics.ts` | 73 | 防御の質の 3 つの数字 | `readMetrics`、`speakMetrics` |
-| `basics/remote-login.ts` | 143 | SSH とリモートデスクトップの設定の計測 | `readRemoteLogin`、`parseSshd` |
+| `basics/remote-login.ts` | 349 | SSH とリモートデスクトップの設定の計測 | `readRemoteLogin`、`parseSshd` |
+| `basics/notices.ts` | 233 | 見張りが見つけたこと：事実だけを記録し、文はコードが組み立て、名前は設定か台帳が知っているときだけ口にする | `queueNotice`、`takeNotices`、`speakNotice` |
+| `basics/atomic.ts` | 21 | 状態ファイルの不可分な書き込み：一時ファイルに書いてから名前を変える | `writeAtomic` |
 | `signals.ts` | 62 | 三つのデモ形状の分類 | `classifySignal` |
 | `seed-all.ts` | 112 | デモデータを入れる。入れるのは一度だけ | `seedAll` |
 | `dot-ideas.ts` | 181 | 「第一性原理」（第一原理）と「创意」（アイデア）の二つの定型文の中身 | `PRINCIPLES`、`DOT_IDEAS` |
@@ -397,6 +402,7 @@ erDiagram
 | `npm run eval` | 防御評価。規則だけを走らせる |
 | `npm run eval -- --model` | 防御評価。本機のモデルの読みも加える |
 | `npm run eval -- --model --only final2` | 独立した作者が書いた FINAL-2 だけを走らせる。`final3` も同じ |
+| `npm run eval:basics` | 点検の頼み方と報告の振り分けの確認。見ずに書かれた取り置きの試験セットを使う。振り分けるだけで、何も実行しない |
 | `npm run db:seed` | デモデータだけを入れる |
 | `npx tsx scripts/warm-guard.ts` | インジェクション分類器を一回強制的に較正し、成績を表示する |
 | `npm run audit:security` | このリポジトリのセキュリティ監査の直近の結果。`-- recon` で偵察だけ、`-- hunt 4` で先頭 4 単位を探索、`-- import <ディレクトリ>` でコーディングエージェントの回を取り込む |

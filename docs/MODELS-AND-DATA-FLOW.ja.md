@@ -167,7 +167,7 @@ Windows 上のファイアウォール規則一本だけを除いて、すべて
 | Linux | 自動起動の項目、許可された公開鍵 | 三つのディレクトリのファイル名と変更時刻。`~/.ssh/authorized_keys` の更新時刻 |
 | Linux | プロセス数、待ち受けポート、メモリ、ルートパーティション | `/proc`、`ss -ltnH`、`/proc/meminfo`、`df -Pk /` |
 | 両方 | Semgrep、CodeQL が入っているか | `semgrep --version`、`codeql --version` |
-| 両方（「体检」と言ったとき、または `npm run basics` を実行したときだけ） | 待ち受けポートと、それぞれのプロセス名 | Linux：`ss -ltnp`、`ss -lunp`。Windows：`Get-NetTCPConnection`、`Get-NetUDPEndpoint`、`Get-Process`。プロセス名だけを残し、コマンドラインは残さない |
+| 両方（「体检」と言ったとき、ポートの項目を尋ねたとき、または `npm run basics` を実行したときだけ） | 待ち受けポートと、それぞれのプロセス名 | Linux：`ss -ltnp`、`ss -lunp`。Windows：`Get-NetTCPConnection`、`Get-NetUDPEndpoint`、`Get-Process`。プロセス名だけを残し、コマンドラインは残さない |
 | 両方（同上） | パッチの状態 | Debian/Ubuntu：`apt list --upgradable`（ローカルキャッシュを読む。ネットワークは使わない）、`/var/log/dpkg.log`。Windows：`Get-HotFix`、更新エージェントのローカルキャッシュ、レジストリキー一つ |
 | 両方（同上） | 遠隔ログインの設定 | SSH の `sshd_config`。Windows リモートデスクトップのレジストリ値一つ |
 | 両方（見張りの計測のたび） | Athena 自身の見張り用ファイル | ファイルを読んで sha256 を計算し、設置時に記録したものとだけ比べる |
@@ -241,7 +241,7 @@ Athena 自身には、統計や報告送信のコードは一切ありません�
 | `.cache/hf/` | 分類器のウェイト | 消すだけでよい。次の較正でダウンロードし直される |
 | `.cache/glm-5.2/` | GLM-5.2 のリポジトリにある設定ファイル一つと説明文一つ。`npm run glm:install` を手動で実行したことがあれば、ウェイトも | 消すだけでよい |
 | `.cache/security-audit/<リポジトリ名>/run-N/` | セキュリティ監査の各回のカバレッジ台帳、構造化された記録、報告 | 消してかまいません。コンソールの「安全审计」（セキュリティ監査）ページは空になります |
-| 状態フォルダに加わった 4 つ | `canary.json` と `canary/`（見張り用ファイルとその一覧）、`watch-beats.json`（1 時間ごとの見張りの回数）、`patch-pending.json`（更新が待ち始めた時刻） | 消してかまいません。次の見張りの計測か点検のときに作り直します |
+| 状態フォルダに加わった 5 つ | `canary.json` と `canary/`（見張り用ファイルとその一覧）、`watch-beats.json`（1 時間ごとの見張りの回数）、`patch-pending.json`（更新ごとの、待ち始めた時刻）、`unseen-notices.json`（見張りが見つけ、まだどのページも表示していないこと。種類、時刻、名前だけ） | 見張りの回数、待ち始めた時刻、伝えるのを待っていることは、消してかまいません。次の計測のときに作り直します。見張り用ファイルをやり直すときは `npm run basics -- canary reset` を実行します。一覧だけを消して見張り用ファイルを残すと、作動として扱われます |
 | `ATHENA_BACKUP_DIR` が指すフォルダ | 台帳のスナップショットと一覧。パスフレーズを設定していなければ暗号化されず、あなたが Athena に言ったことが入っています | 管理はあなたが行います。Athena が消すのは、自分のいちばん古いスナップショットだけです |
 | 状態ディレクトリ: Windows は `%LOCALAPPDATA%\athena\`、Linux は `~/.local/state/athena/` | `breaker-baseline.json`（計画タスク名の基線）、`breaker-seen.json`（すでに報告した事象）、`breaker.json`（書き込んだファイアウォール規則と期限） | 消すだけでよい。次の計測で基線を作り直す |
 | ブラウザまたはデスクトップシェルのローカルストレージ。キー名は `athena-bots-v1` | 左の列の会話と、会話ごとに直近 80 件のメッセージ | 画面で会話を削除するか、ブラウザのサイトデータを消す |

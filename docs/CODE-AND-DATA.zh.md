@@ -49,6 +49,8 @@ Athena/
 │   ├── basics.ts                 npm run basics：基本功体检、账本备份、诱饵文件
 │   ├── rate-limit.cjs            前置服务器用的次数限制
 │   ├── self-check-basics.ts      自检里基本功体检的部分
+│   ├── basics-eval.ts            npm run eval:basics：体检问法和报告的分流检查
+│   ├── basics-eval-set.ts        盲写并冻结的留出集，三套
 │   ├── defense-eval.ts           npm run eval：防御评测
 │   ├── defense-eval-set.ts       评测用的句子
 │   ├── warm-guard.ts             手动强制校准一次注入分类器
@@ -74,6 +76,7 @@ Athena/
     │       ├── status/           只读：系统状态
     │       ├── audit/export/     只读：导出审计
     │       ├── kill/             按下或松开杀开关
+    │       ├── kill/on/          只能按下杀开关；不限次数
     │       ├── governance/       批准或驳回治理提案
     │       ├── modules/[slug]/run/  跑一个模块
     │       ├── signals/          只分类一种演示形状
@@ -105,14 +108,14 @@ Athena/
 | `constitution.ts` | 306 | 宪法：十五个动作、二十个禁止项、动作效果、适应度、政策形状、六层法律 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二个模块和七个演示租户的定义 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 执行引擎：观察、推断、提案、评估、晋升或闸门、回滚、节拍、杀开关、治理 | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 545 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
-| `triage.ts` | 513 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 782 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 768 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX 对手画像：只读指纹和对应的一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
-| `upgrade.ts` | 139 | 把一句话变成一手；软件信任根；补丁闸门；合成自我博弈 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
+| `upgrade.ts` | 142 | 把一句话变成一手；软件信任根；补丁闸门；合成自我博弈 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
 | `model-stack.ts` | 343 | 五席模型栈：谁在岗、选哪一席、怎么问 | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
 | `glm-resident.ts` | 233 | 智谱 GLM 通道；本机 GLM 服务的身份确认；GLM-5.2 权重登记 | `askGlm`、`glmStatus`、`localGlmReady` |
 | `prompt-rules.ts` | 197 | 聊天提示里的两类问题和必守规则；整段校验和逐句校验 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
-| `local-breaker.ts` | 691 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `local-breaker.ts` | 755 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
 | `host-sense.ts` | 205 | 主机探测：进程数、监听端口、内存、磁盘 | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
 | `guard-roster.ts` | 130 | 注入守卫的封闭名单、本机词表、冻结留出集、在岗记录 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
 | `guard-rank.ts` | 191 | 加载分类器、按留出集排名、把 Hub 上的新分类器变成提案 | `activeGuardLabel`、`rankGuards` |
@@ -124,16 +127,18 @@ Athena/
 | `security-audit/hunt.ts` | 458 | 本机模型的搜寻、「已覆盖」复核、独立验证、引文核对 | `huntUnit`、`groundRecord`、`readHunterResult`、`readCoverCheck` |
 | `security-audit/run.ts` | 451 | 运行目录、两份结构化文件、报告、导入 | `createRun`、`finalizeRun`、`importRun`、`latestRun` |
 | `security-audit/index.ts` | 358 | 一轮的开始和结束、中断运行的收尾、带进账本、话术 | `beginAudit`、`closeStale`、`applyRun`、`speakAuditStatus` |
-| `basics/index.ts` | 315 | 基本功体检：汇总十项、排「先做这几件」、写账本、生成回复 | `runBasics`、`speakBasics`、`latestStored`、`parseFront` |
-| `basics/exposure.ts` | 264 | 这台电脑自己的监听端口：读取、分类、按「影响 × 被够到的可能」排序 | `readExposure`、`rankExposure`、`parseSsProcesses`、`parseWindowsListeners` |
-| `basics/patch.ts` | 235 | 补丁读数和评级；记录更新从什么时候开始等待 | `readPatch`、`gradePatch`、`notePending` |
-| `basics/backup.ts` | 336 | 账本快照、sha256 清单、可选加密、恢复演练、备份状况 | `createBackup`、`verifyBackup`、`backupPosture` |
-| `basics/canary.ts` | 182 | 诱饵文件：布置、检查、重置、触发时的判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
-| `basics/credentials.ts` | 204 | `.env`、构建产物和源码的凭据检查，只报名字和位置 | `readCredentials`、`scanSourceSecrets`、`findBundleLeaks` |
+| `basics/index.ts` | 377 | 基本功体检：汇总十项、排「先做这几件」、写账本、生成回复 | `runBasics`、`speakBasics`、`latestStored`、`parseFront` |
+| `basics/exposure.ts` | 374 | 这台电脑自己的监听端口：读取、分类、按「影响 × 被够到的可能」排序 | `readExposure`、`rankExposure`、`parseSsProcesses`、`parseWindowsListeners` |
+| `basics/patch.ts` | 295 | 补丁读数和评级；记录更新从什么时候开始等待 | `readPatch`、`gradePatch`、`notePending` |
+| `basics/backup.ts` | 395 | 账本快照、sha256 清单、可选加密、恢复演练、备份状况 | `createBackup`、`verifyBackup`、`backupPosture` |
+| `basics/canary.ts` | 473 | 诱饵文件和它们的清单：布置、检查、重置、按文件的触发判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
+| `basics/credentials.ts` | 469 | `.env`、构建产物和源码的凭据检查，只报名字和位置 | `readCredentials`、`scanSourceSecrets`、`findBundleLeaks` |
 | `basics/coverage.ts` | 112 | 值守的按小时记录 | `noteBeat`、`readCoverage` |
 | `basics/retention.ts` | 80 | 保留期读数；显式清理 | `readRetention`、`pruneExpired` |
 | `basics/metrics.ts` | 73 | 防守质量的三个数 | `readMetrics`、`speakMetrics` |
-| `basics/remote-login.ts` | 143 | SSH 和远程桌面的设置读数 | `readRemoteLogin`、`parseSshd` |
+| `basics/remote-login.ts` | 349 | SSH 和远程桌面的设置读数 | `readRemoteLogin`、`parseSshd` |
+| `basics/notices.ts` | 233 | 值守发现的事：只存事实，由代码生成句子，名字要设置或账本认得才说 | `queueNotice`、`takeNotices`、`speakNotice` |
+| `basics/atomic.ts` | 21 | 状态文件的原子写入：先写临时文件，再改名 | `writeAtomic` |
 | `signals.ts` | 62 | 三种演示形状的分类 | `classifySignal` |
 | `seed-all.ts` | 112 | 装入演示数据，只装一次 | `seedAll` |
 | `dot-ideas.ts` | 181 | 「第一性原理」和「创意」两段话术的内容 | `PRINCIPLES`、`DOT_IDEAS` |
@@ -397,6 +402,7 @@ erDiagram
 | `npm run eval` | 防御评测，只跑规则 |
 | `npm run eval -- --model` | 防御评测，加上本机模型的读法 |
 | `npm run eval -- --model --only final2` | 只跑独立作者写的终测集二；`final3` 同理 |
+| `npm run eval:basics` | 体检问法和报告的分流检查，用盲写的留出集；只分流，不执行 |
 | `npm run db:seed` | 只装演示数据 |
 | `npx tsx scripts/warm-guard.ts` | 强制校准一次注入分类器并打印成绩 |
 | `npm run audit:security` | 本仓库安全审计的最近结果；加 `-- recon` 只做侦察，`-- hunt 4` 搜寻前 4 个单元，`-- import <目录>` 导入编程代理的运行 |

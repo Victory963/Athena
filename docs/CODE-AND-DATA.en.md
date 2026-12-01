@@ -49,6 +49,8 @@ Athena/
 │   ├── basics.ts                 npm run basics: the basics check, ledger backup, canary files
 │   ├── rate-limit.cjs            request limits used by the front server
 │   ├── self-check-basics.ts      the basics-check part of the self-check
+│   ├── basics-eval.ts            npm run eval:basics: the routing check for the basics check and for reports
+│   ├── basics-eval-set.ts        the held-out sets, written blind and frozen, three of them
 │   ├── defense-eval.ts           npm run eval: defensive evaluation
 │   ├── defense-eval-set.ts       the lines used by the evaluation
 │   ├── warm-guard.ts             forces one calibration of the injection classifier, run by hand
@@ -74,6 +76,7 @@ Athena/
     │       ├── status/           read-only: system status
     │       ├── audit/export/     read-only: audit export
     │       ├── kill/             presses or releases the kill switch
+    │       ├── kill/on/          can only engage the kill switch; never limited
     │       ├── governance/       approves or rejects governance proposals
     │       ├── modules/[slug]/run/  runs one module
     │       ├── signals/          only classifies one demo shape
@@ -105,14 +108,14 @@ All the defensive logic is in this directory: twenty files.
 | `constitution.ts` | 306 | The constitution: the fifteen actions, twenty forbidden items, action effects, fitness, policy shapes, the six layers of law | `CLOSED_ACTUATORS`, `FORBIDDEN`, `EFFECTS`, `fitnessOf`, `inferPolicy`, `reviewCall`, `planMtd` |
 | `catalog.ts` | 505 | Definitions of the twenty-two modules and the seven demo tenants | `MODULES`, `TENANTS`, `moduleBySlug` |
 | `engine.ts` | 751 | The execution engine: observe, infer, propose, evaluate, promote or gate, roll back, tick, kill switch, governance | `executeLoop`, `tickSim`, `decide`, `evaluateDecision`, `rollbackModule`, `resolveGate`, `setKill`, `decideGovernance` |
-| `dot-mind.ts` | 545 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
-| `triage.ts` | 513 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 782 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
+| `triage.ts` | 768 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | The ARTEX adversary profile: read-only fingerprints and the matching moves | `readArtexMove`, `isArtexQuery`, `speakArtexProfile` |
-| `upgrade.ts` | 139 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
+| `upgrade.ts` | 142 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
 | `model-stack.ts` | 343 | The five-seat model stack: who is on duty, which seat to choose, how to ask | `stackBoard`, `askDefender`, `askLocalSeat`, `askLocalSeatDetailed`, `chooseLightModel`, `pickLane`, `isUncensored`, `isOffenseTool` |
 | `glm-resident.ts` | 233 | The Zhipu GLM channel; identity check of the local GLM server; register of the GLM-5.2 weights | `askGlm`, `glmStatus`, `localGlmReady` |
 | `prompt-rules.ts` | 197 | The two kinds of question in the chat prompt, and the rules that must always be kept; validation of the whole reply and of each sentence | `CHAT_KINDS`, `SEAT_RULES`, `vetReply`, `groundReply`, `unsupportedClaim` |
-| `local-breaker.ts` | 691 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
+| `local-breaker.ts` | 755 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
 | `host-sense.ts` | 205 | Host sensing: process count, listening ports, memory, disk | `senseHost`, `hostPolicyHint`, `parseSsListeners` |
 | `guard-roster.ts` | 130 | The closed roster of injection guards, the local lexicon, the frozen holdout, the on-duty record | `lexiconLabel`, `GUARD_HOLDOUT`, `admitRepo`, `readPin` |
 | `guard-rank.ts` | 191 | Loads classifiers, ranks them on the holdout, turns new classifiers on the Hub into proposals | `activeGuardLabel`, `rankGuards` |
@@ -124,16 +127,18 @@ All the defensive logic is in this directory: twenty files.
 | `security-audit/hunt.ts` | 458 | Hunting with the local model, the re-check of "covered", independent verification, quote checks | `huntUnit`, `groundRecord`, `readHunterResult`, `readCoverCheck` |
 | `security-audit/run.ts` | 451 | Run folders, the two structured files, reports, import | `createRun`, `finalizeRun`, `importRun`, `latestRun` |
 | `security-audit/index.ts` | 358 | Starting and closing a run, closing interrupted runs, carrying results onto the ledger, replies | `beginAudit`, `closeStale`, `applyRun`, `speakAuditStatus` |
-| `basics/index.ts` | 315 | The basics check: assembles ten items, orders "do these first", writes the ledger, builds the reply | `runBasics`, `speakBasics`, `latestStored`, `parseFront` |
-| `basics/exposure.ts` | 264 | This computer's own listening ports: reading, classifying, ranking by "impact × reach" | `readExposure`, `rankExposure`, `parseSsProcesses`, `parseWindowsListeners` |
-| `basics/patch.ts` | 235 | Patch reading and grade; remembers since when updates have waited | `readPatch`, `gradePatch`, `notePending` |
-| `basics/backup.ts` | 336 | Ledger snapshot, sha256 manifest, optional encryption, restore drill, backup posture | `createBackup`, `verifyBackup`, `backupPosture` |
-| `basics/canary.ts` | 182 | Canary files: planting, checking, resetting, the trip decision | `plantCanaries`, `checkCanaries`, `canaryDecision` |
-| `basics/credentials.ts` | 204 | Credential checks on `.env`, the build output and the source; names and locations only | `readCredentials`, `scanSourceSecrets`, `findBundleLeaks` |
+| `basics/index.ts` | 377 | The basics check: assembles ten items, orders "do these first", writes the ledger, builds the reply | `runBasics`, `speakBasics`, `latestStored`, `parseFront` |
+| `basics/exposure.ts` | 374 | This computer's own listening ports: reading, classifying, ranking by "impact × reach" | `readExposure`, `rankExposure`, `parseSsProcesses`, `parseWindowsListeners` |
+| `basics/patch.ts` | 295 | Patch reading and grade; remembers since when updates have waited | `readPatch`, `gradePatch`, `notePending` |
+| `basics/backup.ts` | 395 | Ledger snapshot, sha256 manifest, optional encryption, restore drill, backup posture | `createBackup`, `verifyBackup`, `backupPosture` |
+| `basics/canary.ts` | 473 | Canary files and their record: planting, checking, resetting, the trip decision file by file | `plantCanaries`, `checkCanaries`, `canaryDecision` |
+| `basics/credentials.ts` | 469 | Credential checks on `.env`, the build output and the source; names and locations only | `readCredentials`, `scanSourceSecrets`, `findBundleLeaks` |
 | `basics/coverage.ts` | 112 | The hourly watch record | `noteBeat`, `readCoverage` |
 | `basics/retention.ts` | 80 | Retention reading; the explicit clean-up | `readRetention`, `pruneExpired` |
 | `basics/metrics.ts` | 73 | The three quality numbers | `readMetrics`, `speakMetrics` |
-| `basics/remote-login.ts` | 143 | SSH and Remote Desktop settings | `readRemoteLogin`, `parseSshd` |
+| `basics/remote-login.ts` | 349 | SSH and Remote Desktop settings | `readRemoteLogin`, `parseSshd` |
+| `basics/notices.ts` | 233 | What the watch found: facts only, the sentence is built by the code, a name is spoken only when the settings or the ledger know it | `queueNotice`, `takeNotices`, `speakNotice` |
+| `basics/atomic.ts` | 21 | Atomic writes of state files: write a temporary file, then rename it | `writeAtomic` |
 | `signals.ts` | 62 | Classification of the three demo shapes | `classifySignal` |
 | `seed-all.ts` | 112 | Loads the demo data, only once | `seedAll` |
 | `dot-ideas.ts` | 181 | The content of the two fixed replies 「第一性原理」 (first principles) and 「创意」 (ideas) | `PRINCIPLES`, `DOT_IDEAS` |
@@ -397,6 +402,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npm run eval` | Defensive evaluation, rules only |
 | `npm run eval -- --model` | Defensive evaluation, plus the local model's readings |
 | `npm run eval -- --model --only final2` | Runs only FINAL-2, written by an independent author; the same for `final3` |
+| `npm run eval:basics` | The routing check for the basics check and for reports, on the blind held-out sets; routes only, runs nothing |
 | `npm run db:seed` | Loads the demo data only |
 | `npx tsx scripts/warm-guard.ts` | Forces one calibration of the injection classifier and prints the scores |
 | `npm run audit:security` | The latest security-audit run of this repository; add `-- recon` for reconnaissance only, `-- hunt 4` to hunt the first 4 units, `-- import <dir>` to import a coding agent's run |
