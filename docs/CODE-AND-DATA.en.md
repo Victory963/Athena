@@ -108,8 +108,8 @@ All the defensive logic is in this directory: twenty files.
 | `constitution.ts` | 306 | The constitution: the fifteen actions, twenty forbidden items, action effects, fitness, policy shapes, the six layers of law | `CLOSED_ACTUATORS`, `FORBIDDEN`, `EFFECTS`, `fitnessOf`, `inferPolicy`, `reviewCall`, `planMtd` |
 | `catalog.ts` | 505 | Definitions of the twenty-two modules and the seven demo tenants | `MODULES`, `TENANTS`, `moduleBySlug` |
 | `engine.ts` | 751 | The execution engine: observe, infer, propose, evaluate, promote or gate, roll back, tick, kill switch, governance | `executeLoop`, `tickSim`, `decide`, `evaluateDecision`, `rollbackModule`, `resolveGate`, `setKill`, `decideGovernance` |
-| `dot-mind.ts` | 782 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
-| `triage.ts` | 768 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 788 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
+| `triage.ts` | 777 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | The ARTEX adversary profile: read-only fingerprints and the matching moves | `readArtexMove`, `isArtexQuery`, `speakArtexProfile` |
 | `upgrade.ts` | 142 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
 | `model-stack.ts` | 343 | The five-seat model stack: who is on duty, which seat to choose, how to ask | `stackBoard`, `askDefender`, `askLocalSeat`, `askLocalSeatDetailed`, `chooseLightModel`, `pickLane`, `isUncensored`, `isOffenseTool` |
