@@ -282,6 +282,7 @@ npm run bot
 | 让演示账本回到初始状态 | 停止，删除 `prisma/dev.db`，运行 `npm run setup` |
 | 检查代码有没有被改坏 | `npm run check`，最后一行以 `self-check ok` 开头就没问题 |
 | 给这台电脑做一次基本功体检 | 对 Athena 说「体检」，或运行 `npm run basics`。它只读，不改任何设置（见 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md)） |
+| 拿一份威胁报告对照这台电脑 | 打开控制台的「防护剧本」页，把文章的文字贴进去；或运行 `npm run playbook -- protect 报告.txt`。它只读，不取网址，不启用任何检测（见 [THREAT-PLAYBOOKS.zh.md](THREAT-PLAYBOOKS.zh.md)） |
 | 备份 Athena 的账本 | 在 `.env` 里加一行 `ATHENA_BACKUP_DIR=…`，指向另一块盘上的文件夹，然后运行 `npm run basics -- backup`。它会顺带做一次恢复演练 |
 | 卸载 | 停止，删除整个 Athena 文件夹；再删除状态目录：Windows 是 `%LOCALAPPDATA%\athena`，Linux 是 `~/.local/state/athena`（macOS 上断路器不运行，一般没有这个目录）。装过的模型用 `ollama rm 模型名` 删除 |
 

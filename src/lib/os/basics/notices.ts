@@ -68,8 +68,8 @@ const SUBJECT: Record<NoticeKind, RegExp> = {
   // "name|time": an account name in letters of any script with at most one blank, and a time as long as a Windows tick count.
   user: /^(?:ssh-key:)?[\p{L}\p{N}_.\-]{1,32}(?: [\p{L}\p{N}_.\-]{1,32})?\|\d{1,19}$/u,
   logon: /^(?:volume|(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f:]{3,45})$/i,
-  // A sign at Athena's own door: one of four fixed words. Nothing a caller sent is ever a subject.
-  door: /^(?:decoy|framework-agent|burst|honeytoken)$/,
+  // A sign at Athena's own door: one of four fixed words and the hour it was seen in. Nothing a caller sent is ever a subject.
+  door: /^(?:decoy|framework-agent|burst|honeytoken)(?::\d{1,8})?$/,
 };
 
 type Stored = { items: Notice[]; total: number; told: number; epoch: string };
@@ -196,16 +196,20 @@ const SAID: Record<NoticeKind, (notice: { where: string | null; subject: string 
     `短时间里出现了成堆的登录失败${subject && subject !== "volume" ? `，来源 ${subject}` : ""}。${
       block === "blocked" ? "当时挡住了这个来源的入站，三十分钟后撤掉。" : block === "skipped" ? "这台系统上我不写防火墙规则，只记下了来源。" : block ? "入站规则没有写成，只记下了来源。" : ""
     }`,
-  door: ({ subject }) =>
-    subject === "honeytoken"
+  // `block: "skipped"` on a door notice: the door was only counting (ATHENA_DECOYS=0) and did not answer or refuse.
+  door: ({ subject, block }) => {
+    // The subject is "sign:hour"; only the sign is said.
+    const sign = subject ? subject.split(":")[0] : "";
+    return sign === "honeytoken"
       ? "Athena 门口的诱饵页面里的假凭据被人拿回来用了：有人读过那张假页面，并且在试里面的东西。"
-      : subject === "framework-agent"
-        ? "带着自动化攻击框架默认用户代理的请求到过 Athena 的门口，当时已经拒绝。"
-        : subject === "burst"
+      : sign === "framework-agent"
+        ? `带着自动化攻击框架默认用户代理的请求到过 Athena 的门口，${block === "skipped" ? "当时拒绝关着，只记了数。" : "当时已经拒绝。"}`
+        : sign === "burst"
           ? "Athena 的门口有过一分钟里上百个不同地址的请求，一半以上是错误。"
-          : subject === "decoy"
-            ? "Athena 的门口有人请求过诱饵地址，当时用一张假页面回了它。"
-            : "Athena 的门口有过可疑的请求。",
+          : sign === "decoy"
+            ? `Athena 的门口有人请求过诱饵地址，${block === "skipped" ? "当时诱饵页面关着，只记了数。" : "当时用一张假页面回了它。"}`
+            : "Athena 的门口有过可疑的请求。";
+  },
 };
 
 /** When a finding was made, as the owner's clock shows it. */
@@ -235,7 +239,9 @@ export function speakNotice(notice: Notice, known: { folders?: string[]; sigs?: 
   const subject = vouched ? (notice.subject as string) : null;
   // "Handled" is all that is claimed: the ledger may have selected a move without promoting it, and
   // a pause of model calls ends with the process, so its length is not stated.
-  const after = notice.cut ? "当时已经处理：暂停了对外模型调用，账本里记了一行。" : "当时没有落刀。";
+  // Of the signs at the door only a decoy credential coming back pauses the outside model calls; the others are cut on the ledger and no more.
+  const paused = notice.kind !== "door" || (subject ?? "").startsWith("honeytoken");
+  const after = notice.cut ? (paused ? "当时已经处理：暂停了对外模型调用，账本里记了一行。" : "当时已经处理：账本里记了一行。") : "当时没有落刀。";
   return `（${noticeTime(notice)} 发现的）${SAID[notice.kind]({ where, subject, block: notice.block ?? null })}${after}现在的情况说「体检」可以看到。`;
 }
 

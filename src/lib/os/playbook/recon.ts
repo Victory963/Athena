@@ -18,8 +18,8 @@ import type { ThreatIntel } from "./threat-intel";
  */
 
 export type HostFacts = {
-  /** Folders a web server serves, with the script files in them. Null when they could not be read. */
-  webRoots: { dir: string; scripts: number; recent: string[]; rising: boolean }[] | null;
+  /** Folders a web server serves, with the script files in them. Null when they could not be read; `unreadable` marks a folder that is there and could not be listed. */
+  webRoots: { dir: string; scripts: number; recent: string[]; rising: boolean; unreadable?: boolean }[] | null;
   /** A shell whose parent is a web server process, right now. Null when the process list could not be read. */
   serverShells: { parent: string; shell: string }[] | null;
   shadow: { readableByMe: boolean; worldReadable: boolean } | null;
@@ -60,6 +60,11 @@ async function readWebRoots(roots: string[], now: number): Promise<HostFacts["we
   for (const root of roots) {
     const top = await lstat(root).catch(() => null);
     if (!top || !top.isDirectory()) continue;
+    // A folder that is there and cannot be listed is not an empty folder.
+    if ((await readdir(root).then(() => true, () => false)) === false) {
+      out.push({ dir: root, scripts: 0, recent: [], rising: false, unreadable: true });
+      continue;
+    }
     let scripts = 0;
     const recent: string[] = [];
     const walk = async (dir: string, depth: number): Promise<void> => {
@@ -204,13 +209,21 @@ export function assessExposure(input: { intel: ThreatIntel; exposure: ExposureRe
         if (host.webRoots == null && host.serverShells == null) return { state: "unread", evidence: "网站目录和进程表都没读到。" };
         const shells = host.serverShells ?? [];
         if (shells.length) return { state: "present", evidence: `现在有 ${shells.length} 个命令行是网页服务器进程拉起来的（${shells.slice(0, 3).map((pair) => `${pair.parent} → ${pair.shell}`).join("、")}）。` };
-        if (scripts) return { state: "present", evidence: `网站目录里有 ${scripts} 个脚本文件，最近三天改过的 ${recent.length} 个${recent.length ? `（${recent.slice(0, 4).join("、")}）` : ""}。` };
-        return { state: "absent", evidence: "常见的网站目录里没有脚本文件，也没有网页服务器拉起的命令行。" };
+        if (scripts) return { state: "present", evidence: `网站目录里有 ${scripts} 个脚本文件，最近三天改过的 ${recent.length} 个${recent.length ? `（${recent.slice(0, 4).join("、")}）` : ""}。${host.serverShells == null ? "进程表这次没读到。" : ""}` };
+        // Nothing found is "absent" only when both halves were read: a process list that was not read, or a folder that could not be listed, is not a clean one.
+        const locked = (host.webRoots ?? []).filter((root) => root.unreadable).length;
+        const folders = host.webRoots == null ? "网站目录这次没读到" : locked ? `有 ${locked} 个网站目录在，但列不出里面的文件` : "常见的网站目录里没有脚本文件";
+        const processes = host.serverShells == null ? "进程表这次没读到" : "没有网页服务器拉起的命令行";
+        return host.webRoots == null || host.serverShells == null || locked ? { state: "unread", evidence: `${folders}；${processes}。` } : { state: "absent", evidence: "常见的网站目录里没有脚本文件，也没有网页服务器拉起的命令行。" };
       }
       case "secrets-in-files": {
         const files = host.cloudFiles ?? [];
         if (secrets == null && host.cloudFiles == null) return { state: "unread", evidence: "放密钥的文件这次没读到。" };
-        if ((secrets ?? 0) > 0 || files.length) return { state: "present", evidence: `Athena 的设置文件里有 ${secrets ?? 0} 个密钥；用户目录里有 ${files.length} 个云和开发工具的凭据文件${files.length ? `（${files.join("、")}）` : ""}。只读了名字，没有读内容。` };
+        const settings = secrets == null ? "Athena 的设置文件这次没读到" : `Athena 的设置文件里有 ${secrets} 个密钥`;
+        const home = host.cloudFiles == null ? "用户目录里的凭据文件这次没读到" : `用户目录里有 ${files.length} 个云和开发工具的凭据文件${files.length ? `（${files.join("、")}）` : ""}`;
+        if ((secrets ?? 0) > 0 || files.length) return { state: "present", evidence: `${settings}；${home}。只读了名字，没有读内容。` };
+        // One half read and empty, the other not read: that is not "none here".
+        if (secrets == null || host.cloudFiles == null) return { state: "unread", evidence: `${settings}；${home}。` };
         return { state: "absent", evidence: "Athena 的设置文件里没有密钥，用户目录里也没有常见的凭据文件。" };
       }
       case "private-keys":
@@ -222,8 +235,12 @@ export function assessExposure(input: { intel: ThreatIntel; exposure: ExposureRe
       case "accounts":
       case "ssh-keys":
       case "scheduled":
-      case "autostart":
-        return { state: "present", evidence: "这台电脑当然有；值守每分钟看一次，新出现的会报。" };
+      case "autostart": {
+        // Every computer has these. Whether anyone is watching them is what the check's own item on the watch says.
+        const watch = item(basics, "coverage");
+        const watching = !watch ? "值守在不在跑，这次没读到" : watch.grade === "ok" ? "值守在跑，每分钟看一次，新出现的会报" : `值守现在的情况：${watch.summary}`;
+        return { state: "present", evidence: `这台电脑当然有。${watching}。` };
+      }
       case "backup":
         if (!backup) return { state: "unread", evidence: "备份这一项这次没读。" };
         return backup.grade === "ok" ? { state: "absent", evidence: `备份是好的：${backup.summary}` } : { state: "present", evidence: `备份有缺口：${backup.summary}${canary && canary.grade !== "ok" ? ` 诱饵文件：${canary.summary}` : ""}` };
@@ -273,6 +290,13 @@ export function assessExposure(input: { intel: ThreatIntel; exposure: ExposureRe
   if (tools.length) reach.push(`开发工具的凭据文件（${tools.join("、")}）`);
   reach.push("这个账户能读的文件，包括 Athena 的账本");
   const sensitive = reach.length > 1;
+  // Whether the three readings about credentials were all taken. When one was not, "no credential files found" cannot be said.
+  const credentialsUnread = secrets == null || host.privateKeys == null || host.cloudFiles == null;
+  if (credentialsUnread) reach.push("凭据文件这次没读全，还够得到什么说不全");
+  // On Linux the system shows the program behind a socket only for this account's own processes, so a
+  // name means "runs as you". Windows shows the name of every program: there the account is not known,
+  // and the path is worked out for the worst case and says so.
+  const account = exposure.platform === "win32" ? "Windows 上读得到程序名，读不出它以哪个账户运行，这里按它够得到你的文件算" : "它以你的账户运行";
   const paths: AttackPath[] = [];
   const seen = new Set<string>();
   for (const entry of beyond) {
@@ -283,8 +307,9 @@ export function assessExposure(input: { intel: ThreatIntel; exposure: ExposureRe
       paths.push({ entry: label(entry), reach: ["读不到它以哪个账户运行，够得到什么说不出"], impact: "medium", why: "别的账户或系统服务开的：先确认是谁" });
       continue;
     }
-    const impact: AttackPath["impact"] = sensitive && entry.scope === "all" ? "high" : sensitive ? "medium" : "low";
-    paths.push({ entry: label(entry), reach, impact, why: sensitive ? `它以你的账户运行，${entry.scope === "all" ? "对所有网络接口开放" : "对局域网开放"}` : "它以你的账户运行，但没有找到凭据文件" });
+    const impact: AttackPath["impact"] = sensitive && entry.scope === "all" ? "high" : sensitive || credentialsUnread ? "medium" : "low";
+    const where = entry.scope === "all" ? "对所有网络接口开放" : "对局域网开放";
+    paths.push({ entry: label(entry), reach, impact, why: sensitive ? `${account}，${where}` : credentialsUnread ? `${account}，${where}；凭据文件这次没读全，所以不评成低` : `${account}，但没有找到凭据文件` });
   }
   paths.sort((a, b) => ["high", "medium", "low"].indexOf(a.impact) - ["high", "medium", "low"].indexOf(b.impact));
 

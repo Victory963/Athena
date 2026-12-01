@@ -63,6 +63,8 @@ export async function POST(request: Request) {
     const result = await runPlaybook({ prisma, name: playbook.name as PlaybookName, text, title: typeof body.title === "string" ? body.title.slice(0, 160) : undefined, athenaPort: Number.isInteger(port) ? port : null });
     return NextResponse.json({ id: result.id, playbook: result.playbook, title: result.title, status: result.status, verdict: result.verdict, glance: result.glance, proposalMade: result.proposalMade });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "剧本没有跑成。" }, { status: 500 });
+    // What went wrong is for the owner's terminal; the answer does not carry file paths or queries.
+    console.error("[playbook]", error);
+    return NextResponse.json({ error: "剧本没有跑成。原因写在运行 Athena 的那个终端里。" }, { status: 500 });
   }
 }

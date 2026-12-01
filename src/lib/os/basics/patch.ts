@@ -145,7 +145,7 @@ export function gradePatch(reading: PatchReading): Grade {
  * When a machine goes from one way of counting to the other, the start already on record is kept,
  * so a wait the owner was told about does not drop back to zero.
  */
-export async function notePending(file: string, waiting: string[] | boolean | null, now = Date.now()): Promise<number | null> {
+export async function notePending(file: string, waiting: string[] | boolean | null, now = Date.now(), write = true): Promise<number | null> {
   if (waiting == null) return null;
   let stored = "";
   let since: number | null = null;
@@ -179,7 +179,8 @@ export async function notePending(file: string, waiting: string[] | boolean | nu
   }
   // Written whenever it differs from what was read, also when nothing waits any more: a start time
   // left behind would be counted against the next update that appears.
-  if (next !== stored) await writeAtomic(file, next);
+  // `write` false: only the answer is wanted (a caller that must leave no trace), and the clocks stay as they were.
+  if (write && next !== stored) await writeAtomic(file, next);
   return oldest == null ? null : Math.floor((now - oldest) / 86_400_000);
 }
 

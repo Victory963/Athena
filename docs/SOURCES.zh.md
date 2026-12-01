@@ -26,6 +26,7 @@
 | 用在哪里 | 只读拆解 `main` 分支上的压缩包（见第 3 节）。用到的功能：`open_binary`、`inspect_artifact`、`extract_artifact`、`analyze_javascript_application` |
 | 证据编号 | 归档检查 `ev_6675ab14…`、解包 `ev_9aa08a3f…`、管理台 JavaScript 图 `ev_34c816b4…` |
 | 没有用的 | 运行时插桩、调试器、抓包等功能都没有用。压缩包里的任何程序都没有运行过 |
+| 2026-12-01 补充 | 另装了一份 7.0.0（MIT，和 6.8.0 并存），对同一个压缩包重做了静态清点，并核对了 Microsoft 文章里说的两个默认用户代理。同样没有运行其中任何东西（见 [THREAT-PLAYBOOKS.zh.md](THREAT-PLAYBOOKS.zh.md) 第 3 节） |
 
 ## 3. 被分析的材料：ARTEX 压缩包
 
@@ -201,6 +202,19 @@ Athena 不会自动下载下表里的任何生成式模型。规模是模型卡�
 | Anthropic〈Assessing Claude Mythos Preview's cybersecurity capabilities〉（2026-04-07）和 Glasswing 进展通报（2026-05-22） | https://www.anthropic.com/research/mythos-preview · https://www.anthropic.com/news/glasswing-initial-update | 「修补跟不上发现」这一背景 | 一手，已读 |
 | 三家编程代理的官方安装指南 | https://code.claude.com/docs/en/quickstart · https://learn.chatgpt.com/docs/codex/cli · https://dev.meta.ai/docs/quickstart | 部署指南里的链接 | 2026-11-16 逐个打开确认 |
 
-## 13. Athena 自己的许可
+## 13. 2026-12-01 的调研：Microsoft Perception 和防护剧本
+
+防护剧本这一轮的调研，读了什么、没读什么、哪些从外面查不到，写在 [THREAT-PLAYBOOKS.zh.md](THREAT-PLAYBOOKS.zh.md) 的第 2 节和第 3 节。这里只列决定了设计的几份原文和数据。这一轮同样没有用到任何攻击数据集、利用代码、载荷或越狱语料，也没有反编译或绕过任何东西。
+
+| 资料 | 地址 | 用在哪里 | 核对 |
+| --- | --- | --- | --- |
+| Microsoft〈Defending against ARTEX with Microsoft Perception〉（2026-11-29） | https://www.microsoft.com/en-us/security/blog/2026/11/29/defending-against-artex-with-microsoft-perception/ | 四个站的顺序、每一站回答什么、两次演示的输出形状 | 一手，已读；六张图已看 |
+| Microsoft〈What defenders need to know about ARTEX, the agentic AI framework threat actors abuse〉（2026-11-25） | https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/ | 两个默认用户代理、主机上的迹象、狩猎门槛、欺骗手段：九条检测草稿和门口的依据 | 一手，已读 |
+| Microsoft Learn 的 agentic-security 一节，约二十页 | https://learn.microsoft.com/en-us/security/agentic-security/ | 剧本、会话、审批和四个代理各自写明的边界 | 一手，已读；没读的页面在那一页的 2.1 列出 |
+| MITRE ATT&CK Enterprise 20.1（2026-11-05）的公开数据 | https://github.com/mitre-attack/attack-stix-data · https://attack.mitre.org/ | 技术表里 66 项的编号、名称和战术 | 一手数据，按其使用条款转载：© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation. |
+| Sigma 规则格式的规范 | https://github.com/SigmaHQ/sigma-specification | 检测草稿的写法（规则和关联规则） | 一手 |
+| craft-anything 0.6.1（净室模式） | https://github.com/storytold/craft-anything | 打开公开页面并给每条结论记下证据编号。许可证：安装包里附着 MIT 和 Apache-2.0 两份 | 本机安装包已核对；没有登录任何账户 |
+
+## 14. Athena 自己的许可
 
 仓库目前没有 `LICENSE` 文件，`package.json` 也没有 `license` 字段（GitHub 元数据里许可证为空，已核对）。没有许可证时，按一般的著作权规则，别人没有被明确授予使用、修改和再发布的权利。要开源的话，需要仓库主人选一个许可证。再发布 Athena 时，第 7 节里各依赖的许可声明要一并保留。

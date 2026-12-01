@@ -4,6 +4,7 @@ import { readFile, stat } from "fs/promises";
 import { createInterface } from "readline";
 import path from "path";
 import type { PrismaClient } from "@prisma/client";
+import { readCoverage } from "../basics/coverage";
 import type { ThreatIntel } from "./threat-intel";
 
 /**
@@ -19,7 +20,8 @@ import type { ThreatIntel } from "./threat-intel";
  */
 
 export type Telemetry = "athena-door" | "auth-log" | "web-access-log" | "process-events" | "file-events" | "network-flow" | "cloud-audit";
-export type BuiltIn = { id: string; title: string; techniques: string[] };
+/** `source`: what has to be running for it to see anything: the once-a-minute watch, or the front server's door. */
+export type BuiltIn = { id: string; title: string; techniques: string[]; source: "watch" | "door" };
 export type Replay = { days: number; windows: number; alerts: number; equivalent14: number; peak: number; median: number; entities: number };
 export type Rating = "ready" | "tuning" | "review" | "gap";
 export type Proposal = {
@@ -40,7 +42,12 @@ export type Proposal = {
   rating: Rating;
   why: string;
 };
-export type CoverageRow = { technique: string; name: string; builtIn: string[]; proposed: string[]; state: "covered" | "proposed" | "gap" | "not-here" };
+/**
+ * `idle`: Athena has something that would see the technique, but the part that does the seeing is
+ * not running (no reading of the watch in the last day, or no record of the door yet). It is said
+ * apart from "covered": a watcher that is not watching covers nothing.
+ */
+export type CoverageRow = { technique: string; name: string; builtIn: string[]; proposed: string[]; state: "covered" | "proposed" | "idle" | "gap" | "not-here" };
 export type Detections = {
   coverage: CoverageRow[];
   proposals: Proposal[];
@@ -50,18 +57,19 @@ export type Detections = {
   baseline14: number;
   threshold: number;
   /** What Athena's own door recorded in the last fourteen days. Null when there is no record yet. */
-  door: { minutes: number; requests: number; decoys: number; framework: number; bursts: number } | null;
+  door: { minutes: number; requests: number; decoys: number; framework: number; fetch: number; bursts: number } | null;
   summary: string;
 };
 
-export type DoorMinute = { m: number; n: number; p: number; e: number; d: number; ax: number; nm: number; au: number };
+/** One day at Athena's own door, as scripts/door-watch.cjs keeps it: totals only, nothing a caller sent. */
+export type DoorDay = { day: number; minutes: number; n: number; d: number; ax: number; nm: number; au: number; bursts: number };
 export type AuthEvent = { at: number; ok: boolean; user: string; source: string };
 export type WebHit = { at: number; ip: string; path: string; status: number; agent: string };
 export type History = {
   now: number;
   /** Findings of Athena's own watch, per day, oldest first, fourteen entries. */
   ledgerDaily: number[];
-  door: DoorMinute[] | null;
+  door: DoorDay[] | null;
   auth: AuthEvent[] | null;
   /** How many days of the sign-in log were read, whether or not any sign-in is in them. */
   authDays: number;
@@ -69,19 +77,24 @@ export type History = {
   webDays: number;
   /** Whether this machine keeps a log of started processes and of written files (auditd, Sysmon). */
   processEvents: boolean;
+  /**
+   * Whether the watch made a reading in the last day, and whether the door has a record. Left out
+   * (the self-check's plain cases), both count as running.
+   */
+  watching?: { watch: boolean; door: boolean };
 };
 
 /** What Athena watches without being asked, and which techniques each of those answers. */
 export const BUILT_IN: BuiltIn[] = [
-  { id: "watch-failed-logons", title: "值守：一分钟内登录失败堆高", techniques: ["T1110", "T1110.001", "T1110.003", "T1110.004"] },
-  { id: "watch-new-credentials", title: "值守：本机账户凭据或 SSH 授权公钥被改", techniques: ["T1098", "T1098.004", "T1136.001"] },
-  { id: "watch-new-task", title: "值守：新的计划任务", techniques: ["T1053.003", "T1053.005"] },
-  { id: "watch-new-start", title: "值守：新的开机启动项", techniques: ["T1547.001"] },
-  { id: "canary-files", title: "值守：诱饵文件被改写、删除或改名", techniques: ["T1486", "T1490"] },
-  { id: "door-agent", title: "Athena 自己的门：自动化攻击框架默认的用户代理", techniques: ["T1595.002", "T1594"] },
-  { id: "door-decoy", title: "Athena 自己的门：有人请求了诱饵路径", techniques: ["T1595.002", "T1595.003", "T1190"] },
-  { id: "door-burst", title: "Athena 自己的门：一分钟里上百个不同路径和成堆的错误", techniques: ["T1595", "T1595.001", "T1595.003", "T1046"] },
-  { id: "door-honeytoken", title: "Athena 自己的门：诱饵凭据被拿来用了", techniques: ["T1552.001", "T1078"] },
+  { id: "watch-failed-logons", title: "值守：一分钟内登录失败堆高", techniques: ["T1110", "T1110.001", "T1110.003", "T1110.004"], source: "watch" },
+  { id: "watch-new-credentials", title: "值守：本机账户凭据或 SSH 授权公钥被改", techniques: ["T1098", "T1098.004", "T1136.001"], source: "watch" },
+  { id: "watch-new-task", title: "值守：新的计划任务", techniques: ["T1053.003", "T1053.005"], source: "watch" },
+  { id: "watch-new-start", title: "值守：新的开机启动项", techniques: ["T1547.001"], source: "watch" },
+  { id: "canary-files", title: "值守：诱饵文件被改写、删除或改名", techniques: ["T1486", "T1490"], source: "watch" },
+  { id: "door-agent", title: "Athena 自己的门：自动化攻击框架默认的用户代理", techniques: ["T1595.002", "T1594"], source: "door" },
+  { id: "door-decoy", title: "Athena 自己的门：有人请求了诱饵路径", techniques: ["T1595.002", "T1595.003", "T1190"], source: "door" },
+  { id: "door-burst", title: "Athena 自己的门：一分钟里上百个不同路径和成堆的错误", techniques: ["T1595", "T1595.001", "T1595.003", "T1046"], source: "door" },
+  { id: "door-honeytoken", title: "Athena 自己的门：诱饵凭据被拿来用了", techniques: ["T1552.001", "T1078"], source: "door" },
 ];
 
 const DAY = 86_400_000;
@@ -130,27 +143,54 @@ function spanDays(first: number | undefined, now: number): number {
   return first == null ? 0 : Math.min(14, Math.max(0, (now - first) / DAY));
 }
 
-/** A burst at the door, by the threshold public reporting gives: a hundred paths and fifty client errors within a minute. */
-export const isBurst = (minute: DoorMinute) => minute.p >= 100 && minute.e >= 50;
-
-/** Sign-in failures from one source against several accounts inside ten minutes, then a success from that source within half an hour. */
+/**
+ * Sign-in failures from one source against several accounts inside ten minutes, then a success from
+ * that source within half an hour of the last of them.
+ *
+ * One pass per source. A real spray writes thousands of lines a minute, and the replay must not slow
+ * down on exactly the log it was written for: the failures of the last ten minutes are held in a
+ * window that moves with the events, never searched again.
+ */
 export function sprayThenSuccess(events: AuthEvent[], now: number, users = 5): { alerts: number[]; entities: number; days: number } {
   const since = now - 14 * DAY;
-  const recent = events.filter((event) => event.at >= since).sort((a, b) => a.at - b.at);
   const bySource = new Map<string, AuthEvent[]>();
-  for (const event of recent) bySource.set(event.source, [...(bySource.get(event.source) ?? []), event]);
+  for (const event of events) {
+    if (event.at < since) continue;
+    const list = bySource.get(event.source);
+    if (list) list.push(event);
+    else bySource.set(event.source, [event]);
+  }
   const alerts: number[] = [];
   let entities = 0;
   for (const list of bySource.values()) {
-    let hit = 0;
-    for (let i = 0; i < list.length; i += 1) {
-      if (!list[i].ok) continue;
-      const before = list.filter((event) => !event.ok && event.at <= list[i].at && event.at >= list[i].at - 30 * 60_000);
-      const burst = before.some((first) => new Set(before.filter((event) => event.at >= first.at && event.at < first.at + 10 * 60_000).map((event) => event.user)).size >= users);
-      if (burst) hit += 1;
+    list.sort((a, b) => a.at - b.at);
+    const failed: AuthEvent[] = [];
+    /** Account → failures inside the window. Its size is the number of accounts tried in the last ten minutes. */
+    const named = new Map<string, number>();
+    let tail = 0;
+    let sprayedAt = -Infinity;
+    /** Half-hour window → successes after a spray. One figure per window, as a replay counts. */
+    const hits = new Map<number, number>();
+    for (const event of list) {
+      if (!event.ok) {
+        failed.push(event);
+        named.set(event.user, (named.get(event.user) ?? 0) + 1);
+        // The event just added is inside its own window, so the tail never runs past it.
+        while (failed[tail].at <= event.at - 10 * 60_000) {
+          const left = failed[tail].user;
+          const count = (named.get(left) ?? 1) - 1;
+          if (count > 0) named.set(left, count);
+          else named.delete(left);
+          tail += 1;
+        }
+        if (named.size >= users) sprayedAt = event.at;
+      } else if (event.at - sprayedAt <= 30 * 60_000) {
+        const window = Math.floor(event.at / (30 * 60_000));
+        hits.set(window, (hits.get(window) ?? 0) + 1);
+      }
     }
-    if (hit) {
-      alerts.push(hit);
+    if (hits.size) {
+      alerts.push(...hits.values());
       entities += 1;
     }
   }
@@ -160,15 +200,22 @@ export function sprayThenSuccess(events: AuthEvent[], now: number, users = 5): {
 /** Failures against many different accounts within one minute, whatever comes after. */
 export function manyAccountsAtOnce(events: AuthEvent[], now: number, users = 10): { alerts: number[]; entities: number; days: number } {
   const since = now - 14 * DAY;
-  const failed = events.filter((event) => !event.ok && event.at >= since);
-  const byMinute = new Map<number, Set<string>>();
-  for (const event of failed) {
+  const byMinute = new Map<number, { users: Set<string>; sources: Set<string> }>();
+  for (const event of events) {
+    if (event.ok || event.at < since) continue;
     const minute = Math.floor(event.at / 60_000);
-    if (!byMinute.has(minute)) byMinute.set(minute, new Set());
-    byMinute.get(minute)?.add(event.user);
+    let entry = byMinute.get(minute);
+    if (!entry) {
+      entry = { users: new Set(), sources: new Set() };
+      byMinute.set(minute, entry);
+    }
+    entry.users.add(event.user);
+    entry.sources.add(event.source);
   }
-  const alerts = [...byMinute.values()].filter((set) => set.size >= users).map(() => 1);
-  return { alerts, entities: new Set(failed.map((event) => event.source)).size, days: 0 };
+  const firing = [...byMinute.values()].filter((entry) => entry.users.size >= users);
+  const sources = new Set<string>();
+  for (const entry of firing) for (const source of entry.sources) sources.add(source);
+  return { alerts: firing.map(() => 1), entities: sources.size, days: 0 };
 }
 
 const DRAFTS: Draft[] = [
@@ -295,13 +342,13 @@ const DRAFTS: Draft[] = [
       level: "medium",
       techniques: ["T1110.003", "T1078"],
       logsource: ["product: linux", "service: sshd"],
-      detection: ["selection:", "  message|contains:", "    - 'Failed password for'", "    - 'Invalid user'", "condition: selection"],
+      detection: ["keywords:", "  - 'Failed password for'", "  - 'Invalid user'", "condition: keywords"],
       falsepositives: ["A person who forgot which account they use here", "A monitoring probe with an outdated password"],
       correlation: ["title: Failed sign-ins against five or more accounts from one source within ten minutes", "correlation:", "  type: value_count", "  rules:", `    - ${ruleId("password-spray-then-success")}`, "  group-by:", "    - src_ip", "  timespan: 10m", "  condition:", "    field: user", "    gte: 5"],
     }),
     benign: ["自己记错了账户名", "带着旧口令的监控探针"],
     tuning: ["把自己常用的来源地址列成例外", "账户少的机器把五个降到三个"],
-    limits: ["只看得到写进系统登录日志的登录（SSH、本机登录）", "对方每个账户只试一次、又很慢的时候抓不到"],
+    limits: ["只看得到写进系统登录日志的登录（SSH、本机登录）", "对方每个账户只试一次、又很慢的时候抓不到", "规则里的 src_ip 和 user 是字段名，叫什么取决于你的日志系统怎么拆 sshd 的行"],
     existing: ["watch-failed-logons"],
     replayWith: (history) => (history.auth ? { ...sprayThenSuccess(history.auth, history.now), days: history.authDays } : null),
   },
@@ -321,13 +368,13 @@ const DRAFTS: Draft[] = [
       level: "low",
       techniques: ["T1110.003"],
       logsource: ["product: linux", "service: sshd"],
-      detection: ["selection:", "  message|contains:", "    - 'Failed password for'", "    - 'Invalid user'", "condition: selection"],
+      detection: ["keywords:", "  - 'Failed password for'", "  - 'Invalid user'", "condition: keywords"],
       falsepositives: ["A shared machine after a password policy change"],
       correlation: ["title: Ten or more accounts fail to sign in within one minute", "correlation:", "  type: value_count", "  rules:", `    - ${ruleId("many-accounts-fail-within-a-minute")}`, "  timespan: 1m", "  condition:", "    field: user", "    gte: 10"],
     }),
     benign: ["多人共用的机器刚改过口令规则"],
     tuning: ["账户少的机器把十个降到五个"],
-    limits: ["只看得到写进系统登录日志的登录"],
+    limits: ["只看得到写进系统登录日志的登录", "规则里的 user 是字段名，叫什么取决于你的日志系统怎么拆 sshd 的行"],
     existing: ["watch-failed-logons"],
     replayWith: (history) => (history.auth ? { ...manyAccountsAtOnce(history.auth, history.now), days: history.authDays } : null),
   },
@@ -464,6 +511,7 @@ const TURNED_DOWN = { title: "用户代理是 curl、Wget、python-requests、Go
 export function authorDetections(input: { intel: ThreatIntel; history: History; available: Record<Telemetry, boolean> }): Detections {
   const { intel, history } = input;
   const wanted = new Map(intel.techniques.map((item) => [item.id, item]));
+  const running = history.watching ?? { watch: true, door: true };
   const baseline14 = history.ledgerDaily.reduce((sum, value) => sum + value, 0);
   // What "noisy" is measured against: what Athena's own watch has produced here in a fortnight, and never less than three.
   const threshold = Math.max(3, baseline14);
@@ -483,9 +531,10 @@ export function authorDetections(input: { intel: ThreatIntel; history: History; 
     } else if (!replay) {
       rating = "review";
       why = "这类日志在，但 Athena 没有读它的办法，没有回放。";
-    } else if (replay.days < 3) {
+    } else if ((ran?.days ?? 0) < 3) {
+      // The span as measured, not as it is shown: 2.96 days prints as 3.0 and is still short of three.
       rating = "review";
-      why = `只有 ${replay.days} 天的日志，不够三天，不评。`;
+      why = `只有 ${Math.floor((ran?.days ?? 0) * 10) / 10} 天的日志，不够三天，不评。`;
     } else if (replay.equivalent14 > threshold) {
       rating = "tuning";
       why = `按十四天算会响 ${replay.equivalent14} 次，超过这台电脑自己的参照线（${threshold} 次）：先调。`;
@@ -496,50 +545,131 @@ export function authorDetections(input: { intel: ThreatIntel; history: History; 
     proposals.push({ ...rest, techniques, replay, rating, why });
   }
   const coverage: CoverageRow[] = intel.techniques.map((item) => {
-    const builtIn = BUILT_IN.filter((entry) => entry.techniques.includes(item.id)).map((entry) => entry.id);
+    const answering = BUILT_IN.filter((entry) => entry.techniques.includes(item.id));
+    const builtIn = answering.map((entry) => entry.id);
     const proposed = proposals.filter((entry) => entry.techniques.includes(item.id)).map((entry) => entry.id);
-    const state: CoverageRow["state"] = builtIn.length ? "covered" : proposed.length ? "proposed" : item.surface === "none" ? "not-here" : "gap";
+    const watching = answering.some((entry) => (entry.source === "door" ? running.door : running.watch));
+    const state: CoverageRow["state"] = watching ? "covered" : proposed.length ? "proposed" : builtIn.length ? "idle" : item.surface === "none" ? "not-here" : "gap";
     return { technique: item.id, name: item.name, builtIn, proposed, state };
   });
   const usesAgents = intel.indicators.some((item) => item.kind === "user-agent") || wanted.has("T1595.002");
   const covered = coverage.filter((row) => row.state === "covered" || row.state === "proposed").length;
-  const summary = `报告里的 ${coverage.length} 项技术：Athena 已经在看的 ${coverage.filter((row) => row.state === "covered").length} 项，起草了检测的 ${coverage.filter((row) => row.state === "proposed").length} 项，没有办法的 ${coverage.filter((row) => row.state === "gap").length} 项，不在这台电脑上的 ${coverage.filter((row) => row.state === "not-here").length} 项。起草了 ${proposals.length} 条检测，覆盖 ${covered} 项技术：估计可以启用的 ${proposals.filter((p) => p.rating === "ready").length} 条，要先调的 ${proposals.filter((p) => p.rating === "tuning").length} 条，没评的 ${proposals.filter((p) => p.rating === "review").length} 条，缺日志的 ${proposals.filter((p) => p.rating === "gap").length} 条。没有一条被自动启用。`;
-  const sinceMinute = Math.floor((history.now - 14 * DAY) / 60_000);
-  const minutes = (history.door ?? []).filter((minute) => minute.m >= sinceMinute);
-  const door = history.door
-    ? { minutes: minutes.length, requests: minutes.reduce((sum, minute) => sum + minute.n, 0), decoys: minutes.reduce((sum, minute) => sum + minute.d, 0), framework: minutes.reduce((sum, minute) => sum + minute.ax + minute.nm, 0), bursts: minutes.filter(isBurst).length }
-    : null;
+  const summary = `报告里的 ${coverage.length} 项技术：Athena 已经在看的 ${coverage.filter((row) => row.state === "covered").length} 项，起草了检测的 ${coverage.filter((row) => row.state === "proposed").length} 项，${coverage.some((row) => row.state === "idle") ? `Athena 会看、但现在没在看的 ${coverage.filter((row) => row.state === "idle").length} 项，` : ""}没有办法的 ${coverage.filter((row) => row.state === "gap").length} 项，不在这台电脑上的 ${coverage.filter((row) => row.state === "not-here").length} 项。起草了 ${proposals.length} 条检测，覆盖 ${covered} 项技术：估计可以启用的 ${proposals.filter((p) => p.rating === "ready").length} 条，要先调的 ${proposals.filter((p) => p.rating === "tuning").length} 条，没评的 ${proposals.filter((p) => p.rating === "review").length} 条，缺日志的 ${proposals.filter((p) => p.rating === "gap").length} 条。没有一条被自动启用。`;
+  const sinceDay = Math.floor((history.now - 14 * DAY) / DAY);
+  const today = Math.floor(history.now / DAY);
+  // Only days this fortnight can have: a day in the future is not one the door could have written.
+  const days = (history.door ?? []).filter((day) => day.day >= sinceDay && day.day <= today);
+  const total = (pick: (day: DoorDay) => number) => days.reduce((sum, day) => sum + pick(day), 0);
+  const door = history.door ? { minutes: total((day) => day.minutes), requests: total((day) => day.n), decoys: total((day) => day.d), framework: total((day) => day.ax), fetch: total((day) => day.nm), bursts: total((day) => day.bursts) } : null;
   return { coverage, proposals, turnedDown: usesAgents ? [TURNED_DOWN] : [], builtIn: BUILT_IN, baseline14, threshold, door, summary };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+const ADDRESS = "[0-9a-f.:]{3,45}";
+/**
+ * What sshd writes when a sign-in fails or succeeds, each read from the start of the message. Every
+ * pattern is anchored and has no stretch to search: a log line holds text the other side chose (the
+ * account name), and a line written to slow a reader down must cost no more than any other.
+ */
+const SSHD_FAILED: RegExp[] = [
+  new RegExp(`^Failed (?:password|publickey|keyboard-interactive(?:/pam)?|none) for (?:invalid user )?(\\S{1,64}) from (${ADDRESS}) port `, "i"),
+  new RegExp(`^Invalid user (\\S{1,64}) from (${ADDRESS})(?: |$)`, "i"),
+  new RegExp(`^(?:Connection closed|Connection reset|Disconnected) (?:by|from) (?:invalid|authenticating) user (\\S{1,64}) (${ADDRESS}) port `, "i"),
+  new RegExp(`^(?:error: )?maximum authentication attempts exceeded for (?:invalid user )?(\\S{1,64}) from (${ADDRESS}) port `, "i"),
+];
+const SSHD_ACCEPTED = new RegExp(`^Accepted (?:password|publickey|keyboard-interactive(?:/pam)?|gssapi-with-mic|gssapi-keyex|hostbased) for (\\S{1,64}) from (${ADDRESS}) port `, "i");
+const WORD_AFTER = (text: string, key: string): string | null => {
+  const at = text.indexOf(key);
+  if (at < 0) return null;
+  const from = at + key.length;
+  const end = text.indexOf(" ", from);
+  const word = text.slice(from, end < 0 ? text.length : end);
+  return word.length >= 1 && word.length <= 64 ? word : null;
+};
+
 /** Lines of the system's sign-in log → failures and successes. Both the old stamp ("Dec  1 12:00:00") and the ISO one are read. */
 export function parseAuthEvents(lines: string[], now: number): AuthEvent[] {
   const out: AuthEvent[] = [];
   for (const line of lines) {
-    if (line.length > 600 || !/sshd/.test(line)) continue;
-    const failed = /(?:Failed password|Invalid user|authentication failure)[^\n]{0,40}?(?:for (?:invalid user )?|user[= ])([\w.@-]{1,40})[^\n]{0,40}? from ([0-9a-f.:]{3,45})/i.exec(line);
-    const accepted = failed ? null : /Accepted (?:password|publickey|keyboard-interactive\S*) for ([\w.@-]{1,40}) from ([0-9a-f.:]{3,45})/i.exec(line);
-    const hit = failed ?? accepted;
-    if (!hit) continue;
+    if (line.length > 600) continue;
+    // "sshd[123]: message", or "sshd-session[123]: message" from newer versions.
+    const tag = line.indexOf("sshd");
+    const colon = tag < 0 ? -1 : line.indexOf("]: ", tag);
+    if (colon < 0 || colon - tag > 24) continue;
+    const message = line.slice(colon + 3);
+    let user: string | null = null;
+    let source: string | null = null;
+    let ok = false;
+    const accepted = SSHD_ACCEPTED.exec(message);
+    if (accepted) {
+      [, user, source] = accepted;
+      ok = true;
+    } else if (message.startsWith("pam_unix(sshd:auth): authentication failure;")) {
+      // The fields come as "rhost=203.0.113.9  user=root", the account last and sometimes missing.
+      source = WORD_AFTER(message, " rhost=");
+      user = WORD_AFTER(message, " user=") ?? "(unknown)";
+      if (source && !new RegExp(`^${ADDRESS}$`, "i").test(source)) source = null;
+    } else {
+      for (const pattern of SSHD_FAILED) {
+        const hit = pattern.exec(message);
+        if (hit) {
+          [, user, source] = hit;
+          break;
+        }
+      }
+    }
+    if (!user || !source) continue;
     const at = stampOf(line, now);
     if (!Number.isFinite(at)) continue;
-    out.push({ at, ok: Boolean(accepted), user: hit[1], source: hit[2] });
+    out.push({ at, ok, user, source });
   }
   return out;
 }
 
-/** Lines of a web server's access log in the common combined form. */
+/**
+ * One line of a web server's access log in the common or the combined form, taken apart by position.
+ * The request and the user agent are text the other side chose, so nothing here searches back and
+ * forth over them: each field ends at the first mark that ends it.
+ */
+function parseAccessLine(line: string): WebHit | null {
+  if (line.length > 4000) return null;
+  const space = line.indexOf(" ");
+  if (space < 3 || space > 45) return null;
+  const open = line.indexOf("[", space);
+  const close = open < 0 ? -1 : line.indexOf("]", open);
+  if (open < 0 || close - open !== 27) return null;
+  const stamp = /^(\d{2})\/([A-Z][a-z]{2})\/(\d{4}):(\d{2}):(\d{2}):(\d{2}) ([+-]\d{4})$/.exec(line.slice(open + 1, close));
+  if (!stamp || !MONTHS.includes(stamp[2]) || line.charAt(close + 1) !== " " || line.charAt(close + 2) !== '"') return null;
+  const at = Date.parse(`${stamp[3]}-${String(MONTHS.indexOf(stamp[2]) + 1).padStart(2, "0")}-${stamp[1]}T${stamp[4]}:${stamp[5]}:${stamp[6]}${stamp[7].slice(0, 3)}:${stamp[7].slice(3)}`);
+  if (!Number.isFinite(at)) return null;
+  // The request ends at the first quote that is followed by a blank and three digits of status.
+  const requestFrom = close + 3;
+  let requestEnd = line.indexOf('" ', requestFrom);
+  while (requestEnd >= 0 && !/^\d{3} /.test(line.slice(requestEnd + 2, requestEnd + 6))) requestEnd = line.indexOf('" ', requestEnd + 1);
+  if (requestEnd < 0) return null;
+  const request = line.slice(requestFrom, requestEnd);
+  const methodEnd = request.indexOf(" ");
+  if (methodEnd < 3 || methodEnd > 8 || !/^[A-Z]+$/.test(request.slice(0, methodEnd))) return null;
+  const target = request.slice(methodEnd + 1);
+  const targetEnd = target.indexOf(" ");
+  const pathname = (targetEnd < 0 ? target : target.slice(0, targetEnd)).split("?")[0].slice(0, 2000);
+  if (!pathname) return null;
+  // The user agent is the last quoted field of the combined form; the common form has none.
+  let agent = "";
+  if (line.endsWith('"')) {
+    const from = line.lastIndexOf('"', line.length - 2);
+    if (from > requestEnd) agent = line.slice(from + 1, line.length - 1).slice(0, 600);
+  }
+  return { at, ip: line.slice(0, space), path: pathname, status: Number(line.slice(requestEnd + 2, requestEnd + 5)), agent };
+}
+
+/** Lines of a web server's access log in the common or combined form. */
 export function parseAccessLog(lines: string[]): WebHit[] {
   const out: WebHit[] = [];
   for (const line of lines) {
-    if (line.length > 4000) continue;
-    const hit = /^(\S{3,45}) \S+ \S+ \[(\d{2})\/([A-Z][a-z]{2})\/(\d{4}):(\d{2}):(\d{2}):(\d{2}) ([+-]\d{4})\] "(?:[A-Z]{3,8}) (\S{1,2000})[^"]{0,20}" (\d{3}) \S+(?: "[^"]{0,2000}" "([^"]{0,600})")?/.exec(line);
-    if (!hit || !MONTHS.includes(hit[3])) continue;
-    const at = Date.parse(`${hit[4]}-${String(MONTHS.indexOf(hit[3]) + 1).padStart(2, "0")}-${hit[2]}T${hit[5]}:${hit[6]}:${hit[7]}${hit[8].slice(0, 3)}:${hit[8].slice(3)}`);
-    if (!Number.isFinite(at)) continue;
-    out.push({ at, ip: hit[1], path: hit[9].split("?")[0], status: Number(hit[10]), agent: hit[11] ?? "" });
+    const hit = parseAccessLine(line);
+    if (hit) out.push(hit);
   }
   return out;
 }
@@ -552,8 +682,9 @@ function stampOf(line: string, now: number): number {
   if (!old || !MONTHS.includes(old[1])) return NaN;
   const year = new Date(now).getFullYear();
   const at = new Date(year, MONTHS.indexOf(old[1]), Number(old[2]), Number(old[3]), Number(old[4]), Number(old[5])).getTime();
-  // The old stamp has no year: a date that would lie in the future belongs to last year.
-  return at > now + DAY ? new Date(year - 1, MONTHS.indexOf(old[1]), Number(old[2]), Number(old[3]), Number(old[4]), Number(old[5])).getTime() : at;
+  // The old stamp has no year: a date that would lie in the future belongs to last year. An hour is
+  // allowed for a clock that is a little off; a line cannot be from tomorrow.
+  return at > now + 3_600_000 ? new Date(year - 1, MONTHS.indexOf(old[1]), Number(old[2]), Number(old[3]), Number(old[4]), Number(old[5])).getTime() : at;
 }
 
 /** How many days the lines read cover, counted from the first line that carries a time. At most fourteen. */
@@ -591,6 +722,27 @@ async function scanLog(file: string, bytes: number, keep: (line: string) => bool
   }
 }
 
+/**
+ * The per-day totals of Athena's own door. The file sits in a folder other programs of this account
+ * can write, so it is read only if it is a regular file of a record's size, and a figure beyond
+ * reason is read as nothing. Null when there is no record.
+ */
+async function readDoorDays(file: string): Promise<DoorDay[] | null> {
+  try {
+    const info = await stat(file);
+    if (!info.isFile() || info.size > 64 * 1024) return null;
+    const json = JSON.parse(await readFile(file, "utf8")) as { days?: unknown };
+    if (!Array.isArray(json.days)) return null;
+    const whole = (value: unknown, most = 1_000_000_000) => (typeof value === "number" && Number.isInteger(value) && value > 0 && value <= most ? value : 0);
+    return json.days
+      .filter((item): item is DoorDay => Boolean(item) && Number.isInteger((item as DoorDay).day))
+      .slice(-64)
+      .map((item) => ({ day: item.day, minutes: whole(item.minutes, 1440), n: whole(item.n), d: whole(item.d), ax: whole(item.ax), nm: whole(item.nm), au: whole(item.au), bursts: whole(item.bursts, 1440) }));
+  } catch {
+    return null;
+  }
+}
+
 /** Read what this machine has to replay a detection against. Every part that cannot be read is null, and the report says so. */
 export async function readHistory(input: { prisma: PrismaClient; stateDir: string; now?: number }): Promise<{ history: History; available: Record<Telemetry, boolean> }> {
   const now = input.now ?? Date.now();
@@ -601,14 +753,7 @@ export async function readHistory(input: { prisma: PrismaClient; stateDir: strin
     const index = 13 - Math.floor((now - row.at.getTime()) / DAY);
     if (index >= 0 && index < 14) ledgerDaily[index] += 1;
   }
-  const door = await readFile(path.join(input.stateDir, "door-watch.json"), "utf8").then(
-    (text) => {
-      const json = JSON.parse(text) as { minutes?: unknown };
-      if (!Array.isArray(json.minutes)) return null;
-      return json.minutes.filter((item): item is DoorMinute => Boolean(item) && typeof (item as DoorMinute).m === "number" && typeof (item as DoorMinute).n === "number").slice(-25_000);
-    },
-    () => null,
-  );
+  const door = await readDoorDays(path.join(input.stateDir, "door-watch.json"));
   // A sign-in log can be large and mostly about other things: it is read as a stream and only sshd's lines are kept.
   const isSshd = (line: string) => line.includes("sshd");
   const authLog = (await scanLog("/var/log/auth.log", 128_000_000, isSshd, 200_000, now)) ?? (await scanLog("/var/log/secure", 128_000_000, isSshd, 200_000, now));
@@ -619,7 +764,10 @@ export async function readHistory(input: { prisma: PrismaClient; stateDir: strin
   const web = webLog ? parseAccessLog(webLog.lines) : null;
   const webDays = web?.length ? spanDays(web[0].at, now) : 0;
   const processEvents = Boolean(await stat("/var/log/audit/audit.log").catch(() => null));
-  const history: History = { now, ledgerDaily, door, auth, authDays, web, webDays, processEvents };
+  // Whether anything is actually watching: a reading of the watch within the last day, and a record of the door.
+  const beats = await readCoverage(path.join(input.stateDir, "watch-beats.json"), now).catch(() => null);
+  const watching = { watch: (beats?.hours24 ?? 0) > 0, door: door != null };
+  const history: History = { now, ledgerDaily, door, auth, authDays, web, webDays, processEvents, watching };
   return { history, available: { "athena-door": door != null, "auth-log": auth != null, "web-access-log": web != null, "process-events": processEvents, "file-events": processEvents, "network-flow": false, "cloud-audit": false } };
 }
 
@@ -638,8 +786,9 @@ export function reportDetections(found: Detections): string {
   const lines: string[] = ["# 检测：我看得见吗", "", found.summary, "", "## 覆盖表", "", "| 技术 | Athena 已经在看 | 这次起草的 | 状态 |", "| --- | --- | --- | --- |"];
   const title = (id: string) => found.builtIn.find((entry) => entry.id === id)?.title ?? found.proposals.find((entry) => entry.id === id)?.title ?? id;
   for (const row of found.coverage) {
-    lines.push(`| ${row.technique} ${row.name} | ${row.builtIn.map(title).join("；") || "—"} | ${row.proposed.map(title).join("；") || "—"} | ${row.state === "covered" ? "已经在看" : row.state === "proposed" ? "起草了检测" : row.state === "gap" ? "没有办法" : "不在这台电脑上"} |`);
+    lines.push(`| ${row.technique} ${row.name} | ${row.builtIn.map(title).join("；") || "—"} | ${row.proposed.map(title).join("；") || "—"} | ${row.state === "covered" ? "已经在看" : row.state === "idle" ? "会看，但现在没在看" : row.state === "proposed" ? "起草了检测" : row.state === "gap" ? "没有办法" : "不在这台电脑上"} |`);
   }
+  if (found.coverage.some((row) => row.state === "idle")) lines.push("", "「会看，但现在没在看」：Athena 有看它的办法，但做这件事的那一部分没在运行。值守过去一天没有读数（让 Athena 的服务一直跑着），或者门口还没有记录（前置服务器没有跑过）。");
   lines.push("", "## 起草的检测", "");
   if (!found.proposals.length) lines.push("这份报告里的技术，没有需要另外起草的检测。", "");
   found.proposals.forEach((entry, index) => {
@@ -660,7 +809,7 @@ export function reportDetections(found: Detections): string {
     "## Athena 自己的门，过去十四天",
     "",
     found.door
-      ? `有请求的分钟数 ${found.door.minutes}，请求 ${found.door.requests} 个；诱饵路径被请求 ${found.door.decoys} 次；攻击框架默认的用户代理出现 ${found.door.framework} 次；一分钟里上百个路径、成堆错误的突发 ${found.door.bursts} 次。`
+      ? `有请求的分钟数 ${found.door.minutes}，请求 ${found.door.requests} 个；诱饵路径被请求 ${found.door.decoys} 次；攻击框架默认的用户代理出现 ${found.door.framework} 次，它所用的取网页工具的默认值（norma/）出现 ${found.door.fetch} 次；一分钟里上百个路径、成堆错误的突发 ${found.door.bursts} 次。`
       : "还没有记录：前置服务器没有跑过，或者是这次才开始记的。",
     "",
   );

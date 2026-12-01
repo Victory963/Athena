@@ -320,6 +320,7 @@ npm run bot
 | デモ台帳を初期状態に戻す | 止めて、`prisma/dev.db` を削除し、`npm run setup` を実行します |
 | コードが壊れていないか確かめる | `npm run check` を実行します。最後の行が `self-check ok` で始まっていれば問題ありません |
 | このコンピュータの基本対策を点検する | Athena に「体检」と言うか、`npm run basics` を実行します。読むだけで、設定は変えません（[AI-ERA-BASICS.ja.md](AI-ERA-BASICS.ja.md) を参照） |
+| 脅威レポートをこのコンピュータに照らす | コンソールの「防护剧本」（防護プレイブック）ページを開いて記事の文章を貼るか、`npm run playbook -- protect report.txt` を実行します。読むだけで、URL は取りに行かず、検出は一つも有効にしません（[THREAT-PLAYBOOKS.ja.md](THREAT-PLAYBOOKS.ja.md) を参照） |
 | Athena の台帳をバックアップする | `.env` に `ATHENA_BACKUP_DIR=…` の行を加えて別のディスクのフォルダを指し、`npm run basics -- backup` を実行します。復元の演習も一緒に行います |
 | アンインストール | 止めて、Athena のフォルダーをまるごと削除します。さらに状態ディレクトリも削除します：Windows は `%LOCALAPPDATA%\athena`、Linux は `~/.local/state/athena` です（macOS ではブレーカが動かないので、ふつうこのディレクトリはありません）。入れたモデルは `ollama rm モデル名` で削除します |
 

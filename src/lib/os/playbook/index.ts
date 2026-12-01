@@ -5,9 +5,10 @@ import { isWsl, readExposure, type ExposureReading } from "../basics/exposure";
 import { stateDir as breakerStateDir } from "../local-breaker";
 import { TECHNIQUES } from "./attack";
 import { authorDetections, readHistory, reportDetections, type Detections, type History, type Telemetry } from "./detect";
+import { investigate, KIND_LABEL, readFindings, reportInvestigation, type FindingRow, type Investigation } from "./investigate";
 import { prioritise, reportPosture, VERDICT_LABEL, type Posture, type Verdict } from "./posture";
 import { assessExposure, readHostFacts, reportRecon, type HostFacts, type Recon } from "./recon";
-import { extractThreatIntel, reportThreatIntel, REPORT_MAX_CHARS, type ThreatIntel } from "./threat-intel";
+import { extractThreatIntel, inert, reportThreatIntel, REPORT_MAX_CHARS, wellFormed, type ThreatIntel } from "./threat-intel";
 
 /**
  * Playbooks: one threat report in, four answers out.
@@ -20,10 +21,13 @@ import { extractThreatIntel, reportThreatIntel, REPORT_MAX_CHARS, type ThreatInt
  * Every station only reads. Nothing here presses, cuts, blocks or installs: the fifteen signed
  * actions are not touched, and the drafts of detections go to the owner as one pending proposal.
  * A run is recorded as a session with one step per station; a session is written once.
+ *
+ * A fifth station stands apart from the four: it takes no report and reads only Athena's own audit
+ * ledger, to put one finding of the watch back into its context (investigate.ts).
  */
 
-export type Station = "threat-intelligence" | "recon" | "detection-authoring" | "posture-prioritization";
-export type PlaybookName = "protect-against-a-threat" | "extract-threat-intelligence" | "detect-emerging-threats" | "identify-attack-paths" | "plan-posture-remediation";
+export type Station = "threat-intelligence" | "recon" | "detection-authoring" | "posture-prioritization" | "investigation";
+export type PlaybookName = "protect-against-a-threat" | "extract-threat-intelligence" | "detect-emerging-threats" | "identify-attack-paths" | "plan-posture-remediation" | "investigate-findings";
 export type SessionStatus = "in_progress" | "completed" | "ended_with_failures";
 
 export const STATION_LABEL: Record<Station, string> = {
@@ -31,6 +35,7 @@ export const STATION_LABEL: Record<Station, string> = {
   recon: "侦察：我暴露吗",
   "detection-authoring": "检测：我看得见吗",
   "posture-prioritization": "排序：先修什么",
+  investigation: "调查：这件发现前后发生了什么",
 };
 
 export const PLAYBOOKS: { name: PlaybookName; title: string; does: string; stations: Station[]; needsReport: boolean }[] = [
@@ -39,6 +44,7 @@ export const PLAYBOOKS: { name: PlaybookName; title: string; does: string; stati
   { name: "detect-emerging-threats", title: "按一份威胁报告起草检测", does: "读一份威胁报告，对照 Athena 已经在看的，给没覆盖的起草检测并在本机日志上回放。", stations: ["threat-intelligence", "detection-authoring"], needsReport: true },
   { name: "identify-attack-paths", title: "盘点攻击路径", does: "不用报告。假设对外的监听被接管，看它够得到什么。只凭配置，不连接任何东西。", stations: ["recon"], needsReport: false },
   { name: "plan-posture-remediation", title: "排修复顺序", does: "不用报告。把这台电脑现在的薄弱处按影响和可能排个先后。", stations: ["recon", "posture-prioritization"], needsReport: false },
+  { name: "investigate-findings", title: "调查值守的发现", does: "不用报告。把值守最近报的一件事放回前后文里看：前后还发生了什么、哪些技术会留下这种迹象、先核对什么。只读 Athena 自己的账本。", stations: ["investigation"], needsReport: false },
 ];
 
 export type Glance = Partial<Record<Station, string[]>>;
@@ -50,7 +56,10 @@ export type Sources = {
   host?: () => Promise<HostFacts>;
   basics?: () => Promise<BasicsReport | null>;
   history?: () => Promise<{ history: History; available: Record<Telemetry, boolean> }>;
+  findings?: () => Promise<FindingRow[]>;
   wsl?: boolean;
+  /** The clock, for the station that looks back over the ledger. */
+  now?: number;
 };
 
 /** A report that names nothing: for the playbooks that look at this machine without one. Every technique in the table stands in, so every surface is looked at. */
@@ -95,13 +104,25 @@ function glanceOf(station: Station, output: unknown): string[] {
       found.turnedDown.length ? "一条什么都报的规则没有起草" : "没有一条被自动启用",
     ];
   }
+  if (station === "investigation") {
+    const found = output as Investigation;
+    if (!found.focus) return ["过去十四天值守没有报过事", "只读了 Athena 自己的账本"];
+    const kinds = new Set(found.around.map((row) => row.kind)).size;
+    return [`最近一件：${KIND_LABEL[found.focus.kind]}`, `前后一天之内 ${found.around.length} 件，${kinds} 类`, `过去十四天 ${found.total} 件`, found.assessment === "combined" ? "几件不同的事凑在一起" : found.assessment === "repeated" ? "这一类反复出现" : "单独一件", "是不是入侵，账本判断不了"];
+  }
   const posture = output as Posture;
   return [`${posture.risks.length} 项排了序的风险`, ...posture.risks.slice(0, 4).map((risk) => `#${risk.rank} ${risk.title}`), ...(posture.unread.length ? [`${posture.unread.length} 项读不到`] : [])].slice(0, 6);
 }
 
-/** Text from the report, cut and made harmless, for the session list. */
+/** The start of the report, made harmless, for the session list. */
 function excerptOf(text: string): string {
-  return text.replace(/\s+/g, " ").replace(/[<>`]/g, " ").replace(/https?:\/\//gi, "hxxp://").trim().slice(0, 300);
+  return inert(text.slice(0, 2000), 300);
+}
+
+/** A station's output as it is stored: whole, or (should it ever be that large) a note that it was too large. Never half a document. */
+function storedOutput(output: unknown): string {
+  const json = JSON.stringify(output ?? {});
+  return json.length <= 400_000 ? json : JSON.stringify({ tooLarge: true, chars: json.length });
 }
 
 /**
@@ -124,7 +145,9 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
   let posture: Posture | null = null;
   let basics: BasicsReport | null | undefined;
   let exposure: ExposureReading | null = null;
-  const firstTitle = (input.title ?? "").trim() || (playbook.needsReport ? extractThreatIntel(text.slice(0, 4000)).title : playbook.title);
+  // The name of a run is shown in the chat, the terminal and the governance list. When it comes from the
+  // report (or was typed), it is cleaned like every other value from the report.
+  const firstTitle = inert((input.title ?? "").trim(), 160) || (playbook.needsReport ? extractThreatIntel(text.slice(0, 4000)).title : playbook.title);
 
   const session = persist
     ? await prisma.playbookSession.create({ data: { playbook: playbook.name, title: firstTitle.slice(0, 160), inputSha: createHash("sha256").update(text).digest("hex"), inputChars: text.length, excerpt: excerptOf(text), status: "in_progress" } })
@@ -132,8 +155,9 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
 
   const readBasics = async () => {
     if (basics !== undefined) return basics;
-    // The check is read once and shared; it is not written to the ledger a second time from here.
-    basics = sources.basics ? await sources.basics() : await runBasics({ prisma, persist: false, stateDir: state, athenaPort: input.athenaPort ?? null }).catch(() => null);
+    // The check is read once and shared. It is asked to look only: no row in the ledger, no canary
+    // file planted, no clock started for a waiting update. A playbook leaves this computer as it found it.
+    basics = sources.basics ? await sources.basics() : await runBasics({ prisma, persist: false, observe: true, stateDir: state, athenaPort: input.athenaPort ?? null }).catch(() => null);
     return basics;
   };
 
@@ -150,7 +174,8 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
         intel = extractThreatIntel(text, input.title);
         output = intel;
         report = reportThreatIntel(intel);
-        if (!intel.techniques.length && !intel.indicators.length && !intel.actors.length) throw new Error("这段文字里没有读出行为人、指标或技术：它可能不是一份威胁报告。");
+        // A name that looks like a group's is not enough: without a technique or an indicator there is nothing for the later stations to work from.
+        if (!intel.techniques.length && !intel.indicators.length) throw new Error("这段文字里没有读出技术或指标：它可能不是一份威胁报告。");
       } else if (station === "recon") {
         const [reading, host, check] = await Promise.all([sources.exposure ? sources.exposure() : readExposure(input.athenaPort ?? null), sources.host ? sources.host() : readHostFacts(), readBasics()]);
         exposure = reading;
@@ -162,6 +187,13 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
         detections = authorDetections({ intel: intel ?? everyTechnique(), history, available });
         output = detections;
         report = reportDetections(detections);
+      } else if (station === "investigation") {
+        // The text, when it is given, names the row of the audit ledger to look at; otherwise the latest finding is taken.
+        const now = sources.now ?? Date.now();
+        const focusId = /^[a-z0-9]{10,40}$/i.test(text.trim()) ? text.trim() : null;
+        const found = investigate({ findings: sources.findings ? await sources.findings() : await readFindings(prisma, now), focusId, now });
+        output = found;
+        report = reportInvestigation(found);
       } else {
         const empty: Recon = recon ?? { listeners: 0, beyond: 0, surfaces: [], candidates: [], paths: [], confirmed: false, limits: [], summary: "" };
         const none: Detections = detections ?? { coverage: [], proposals: [], turnedDown: [], builtIn: [], baseline14: 0, threshold: 3, door: null, summary: "" };
@@ -177,7 +209,7 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
     }
     const ms = Date.now() - started;
     steps.push({ station, status, report, output, ms });
-    if (row) await prisma.playbookStep.update({ where: { id: row.id }, data: { status, finishedAt: new Date(), output: JSON.stringify(output ?? {}).slice(0, 400_000), report: report.slice(0, 200_000) } });
+    if (row) await prisma.playbookStep.update({ where: { id: row.id }, data: { status, finishedAt: new Date(), output: storedOutput(output), report: wellFormed(report.slice(0, 200_000)) } });
     // Without a reading of the report there is nothing for the later stations to work from.
     if (station === "threat-intelligence" && status === "failed") break;
   }
@@ -214,6 +246,12 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
 }
 
 export const STATUS_LABEL: Record<string, string> = { in_progress: "进行中", completed: "已完成", ended_with_failures: "做完了，但有一站失败" };
+
+/** When a session started, by this machine's own clock: Athena runs on the owner's computer, so that is the owner's time. */
+export function sessionClock(at: Date): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
 
 /** The four columns, one per station, as text for the chat and the terminal. */
 export function speakGlance(result: Pick<SessionResult, "title" | "status" | "verdict" | "glance" | "playbook">): string {

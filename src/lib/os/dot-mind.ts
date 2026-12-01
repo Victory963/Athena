@@ -28,7 +28,7 @@ export type DotIntent =
   | { kind: "secaudit"; mode: "status" | "recon" | "hunt" | "import" | "elsewhere"; units: number }
   | { kind: "adversary" }
   | { kind: "basics"; only: BasicsTopic | null }
-  | { kind: "playbook"; ask: "paths" | "last" | "how" }
+  | { kind: "playbook"; ask: "paths" | "last" | "how" | "investigate" }
   | { kind: "duel"; prompt?: boolean };
 
 /** The items of the basics check. Kept as plain strings here: this file is also read by the page. */
@@ -237,8 +237,8 @@ function itemQuestion(text: string, asking: boolean): DotIntent | null {
   return { kind: "basics", only: topics.length === 1 ? topics[0] : null };
 }
 
-/** The whole line is a playbook's name, with at most a request word before it and "的结果" after it. "攻击路径是什么" is a question and stays talk. */
-const PLAYBOOK_LINE = /^(?:请|帮我|给我|麻烦)?(?:看看|看一下|看|盘点|跑一下|跑|做一下|做|打开)?(防护剧本|威胁剧本|剧本会话|上次的?(?:防护)?剧本|最近的?(?:防护)?剧本|攻击路径|威胁防护)(?:的?(?:结果|情况|会话))?[。.!！\s]*$/;
+/** The whole line is a playbook's name, with at most a polite opening ("请帮我") and a verb before it and "的结果" after it. "攻击路径是什么" is a question and stays talk. */
+const PLAYBOOK_LINE = /^(?:请|麻烦)?(?:你)?(?:帮我|给我)?(看看|看一下|看|盘点|跑一下|跑|做一下|做|打开)?(防护剧本|威胁剧本|剧本会话|上次的?(?:防护)?剧本|最近的?(?:防护)?剧本|攻击路径|威胁防护|调查(?:一下)?(?:值守的?|上次的?|最近的?|刚才的?)?(?:那件)?发现)(?:的?(?:结果|情况|会话))?[。.!！\s]*$/;
 
 /** Any mention of the kill switch. A line that holds one is never taken for a request about the check. */
 const KILL_WORDS = /杀开关|kill ?switch|松开杀|恢复运行|unkill/i;
@@ -498,7 +498,9 @@ export function parseIntent(raw: string): DotIntent {
   // The report is given on the playbooks page or in the terminal; here the owner can ask how, ask
   // for the last run, or ask for the one playbook that needs no report.
   const playbook = PLAYBOOK_LINE.exec(text);
-  if (playbook) return { kind: "playbook", ask: /攻击路径/.test(playbook[1]) ? "paths" : /上次|最近|会话/.test(playbook[1]) ? "last" : "how" };
+  // Listing the attack paths reads this machine, so it takes a verb ("盘点攻击路径"): the two words alone get the explanation.
+  // "调查发现" reads Athena's own ledger only, so it runs as soon as it is named.
+  if (playbook) return { kind: "playbook", ask: /^调查/.test(playbook[2]) ? "investigate" : /攻击路径/.test(playbook[2]) ? (playbook[1] ? "paths" : "how") : /上次|最近|会话/.test(playbook[2]) ? "last" : "how" };
 
   if (asksToSeeHost(text)) return { kind: "host" };
   if (/次世代|防御架构升级|升级方案/.test(text)) return { kind: "duel", prompt: true };

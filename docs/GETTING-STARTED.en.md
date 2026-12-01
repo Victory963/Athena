@@ -320,6 +320,7 @@ The first time you run it, it first downloads Electron (about 158 MB compressed,
 | Reset the demo ledger to its initial state | Stop, delete `prisma/dev.db`, run `npm run setup` |
 | Check whether the code has been broken | `npm run check`; if the last line starts with `self-check ok`, all is well |
 | Give this computer a basics check | Say 「体检」 to Athena, or run `npm run basics`. It only reads and changes no setting (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
+| Set a threat report against this computer | Open the console page 「防护剧本」 (playbooks) and paste the text of the article, or run `npm run playbook -- protect report.txt`. It only reads, fetches no address and switches no detection on (see [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md)) |
 | Back up Athena's ledger | Add a line `ATHENA_BACKUP_DIR=…` to `.env`, pointing at a folder on another disk, then run `npm run basics -- backup`. It also runs a restore drill |
 | Uninstall | Stop, delete the whole Athena folder, then delete the state folder: `%LOCALAPPDATA%\athena` on Windows, `~/.local/state/athena` on Linux (the breaker does not run on macOS, so there is usually no such folder there). Remove installed models with `ollama rm model-name` |
 

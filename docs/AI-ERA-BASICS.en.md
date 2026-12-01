@@ -155,7 +155,7 @@ The numbers behind the grades: "over a month without updates" is 35 days; "act" 
 
 ### 4.2 Request limits
 
-`scripts/serve.cjs` is the one door every request uses. A request passes three checks in order:
+`scripts/serve.cjs` is the one door every request uses. A request passes three checks in order (since 2026-12-01 there is one more step, the door, between the second and the third; see 5.3 of [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md)):
 
 1. **The loopback Host guard** (already there). A Host that is not a local name gets 403.
 2. **Refusal of cross-site requests.** A request that the browser marks as coming from another site, or from a page on another port, gets 403 if it calls the interface or changes state, and it is not counted. Websocket upgrades pass these two checks as well, so another web page cannot connect to the reload channel of development mode.

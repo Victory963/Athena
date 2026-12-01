@@ -7,6 +7,8 @@
  *   npm run playbook -- detect report.txt       read the report and draft detections
  *   npm run playbook -- paths                   no report: what a taken-over listener could reach
  *   npm run playbook -- posture                 no report: this machine's weak points in order
+ *   npm run playbook -- investigate [id]        no report: the watch's latest finding (or the one with this
+ *                                               audit id) in its context; reads Athena's own ledger only
  *   npm run playbook -- sessions                the runs so far
  *   npm run playbook -- show <id> [station]     the reports of one run
  *
@@ -18,10 +20,10 @@
  * follow addresses, and an address in a report is not one to visit. Every station only reads; the
  * drafts of detections are left as one pending proposal for you, and nothing is switched on.
  */
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, open, writeFile } from "fs/promises";
 import path from "path";
 import { PrismaClient } from "@prisma/client";
-import { PLAYBOOKS, STATION_LABEL, STATUS_LABEL, listSessions, loadSession, runPlaybook, speakGlance, type PlaybookName, type Station } from "../src/lib/os/playbook";
+import { PLAYBOOKS, STATION_LABEL, STATUS_LABEL, listSessions, loadSession, runPlaybook, sessionClock, speakGlance, type PlaybookName, type Station } from "../src/lib/os/playbook";
 import { VERDICT_LABEL } from "../src/lib/os/playbook/posture";
 import { REPORT_MAX_CHARS } from "../src/lib/os/playbook/threat-intel";
 
@@ -29,7 +31,7 @@ import { REPORT_MAX_CHARS } from "../src/lib/os/playbook/threat-intel";
 const { launchConfig } = require("../electron/launch-config.cjs") as { launchConfig: () => { port: number } };
 
 const root = path.join(__dirname, "..");
-const MODES: Record<string, PlaybookName> = { protect: "protect-against-a-threat", extract: "extract-threat-intelligence", detect: "detect-emerging-threats", paths: "identify-attack-paths", posture: "plan-posture-remediation" };
+const MODES: Record<string, PlaybookName> = { protect: "protect-against-a-threat", extract: "extract-threat-intelligence", detect: "detect-emerging-threats", paths: "identify-attack-paths", posture: "plan-posture-remediation", investigate: "investigate-findings" };
 
 function loadSettings() {
   try {
@@ -54,6 +56,19 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/** The start of a file, as far as a report can be long. A file of any size can be named; only this much of it is read. */
+async function readReport(file: string): Promise<string> {
+  const handle = await open(file, "r");
+  try {
+    const size = (await handle.stat()).size;
+    const buffer = Buffer.alloc(Math.min(REPORT_MAX_CHARS * 4 + 1, size));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
 function option(args: string[], name: string): string | null {
   const at = args.indexOf(name);
   return at >= 0 && args[at + 1] ? args[at + 1] : null;
@@ -76,7 +91,7 @@ async function main() {
       if (!rows.length) console.log("还没有做过剧本会话。");
       for (const row of rows) {
         const playbook = PLAYBOOKS.find((item) => item.name === row.playbook);
-        console.log(`${row.id}  ${row.startedAt.toISOString().slice(0, 16).replace("T", " ")}  ${STATUS_LABEL[row.status] ?? row.status}${row.verdict ? `  ${VERDICT_LABEL[row.verdict as keyof typeof VERDICT_LABEL] ?? row.verdict}` : ""}  ${playbook?.title ?? row.playbook}：${row.title}`);
+        console.log(`${row.id}  ${sessionClock(row.startedAt)}  ${STATUS_LABEL[row.status] ?? row.status}${row.verdict ? `  ${VERDICT_LABEL[row.verdict as keyof typeof VERDICT_LABEL] ?? row.verdict}` : ""}  ${playbook?.title ?? row.playbook}：${row.title}`);
       }
       return;
     }
@@ -115,7 +130,10 @@ async function main() {
         process.exitCode = 1;
         return;
       }
-      text = target === "-" ? await readStdin() : await readFile(path.resolve(target), "utf8");
+      text = target === "-" ? await readStdin() : await readReport(path.resolve(target));
+    } else if (name === "investigate-findings" && target && !target.startsWith("--")) {
+      // The one argument this playbook takes: the id of a row of the audit ledger.
+      text = target;
     }
     const result = await runPlaybook({ prisma, name, text, title: option(args, "--title") ?? undefined, persist: !args.includes("--dry"), athenaPort: launchConfig().port });
     console.log(speakGlance(result));

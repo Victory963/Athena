@@ -58,15 +58,23 @@ export function scoreOf(factors: Factors): number {
 }
 
 /**
- * The verdict, also Athena's own rule: "significantly exposed" when a weak point the report uses
- * scores 12 or more and at least three such weak points score 9 or more; "exposed" when one scores
- * 9 or more; otherwise nothing was found. When the ports could not be read at all there is no verdict.
+ * The verdict, also Athena's own rule. Against a report only the weak points its techniques use are
+ * counted: "significantly exposed" when one of them scores 12 or more and at least three score 9 or
+ * more; "exposed" when one scores 9 or more; otherwise nothing was found.
+ *
+ * Without a report (or with one in which no technique was read) there is nothing to be "used by",
+ * so every weak point is counted and the same bar is applied without the three points a report
+ * adds: 9 and 6 in place of 12 and 9. `portsRead` says that the readings a verdict rests on were
+ * taken (the ports and the basics check): when they were not, and nothing counted reaches the bar,
+ * there is no verdict, because an empty list from an unread machine says nothing.
  */
-export function verdictOf(risks: Risk[], portsRead: boolean): Verdict {
-  const relevant = risks.filter((risk) => risk.factors.usedByThreat);
-  if (!portsRead && !relevant.length) return "could-not-be-read";
-  if (relevant.some((risk) => risk.score >= 12) && relevant.filter((risk) => risk.score >= 9).length >= 3) return "significantly-exposed";
-  if (relevant.some((risk) => risk.score >= 9)) return "exposed";
+export function verdictOf(risks: Risk[], portsRead: boolean, againstReport = true): Verdict {
+  const counted = againstReport ? risks.filter((risk) => risk.factors.usedByThreat) : risks;
+  // The three points a report adds are set aside, so one bar serves both cases.
+  const base = counted.map((risk) => risk.score - (risk.factors.usedByThreat ? 3 : 0));
+  if (!portsRead && !counted.length) return "could-not-be-read";
+  if (base.some((value) => value >= 9) && base.filter((value) => value >= 6).length >= 3) return "significantly-exposed";
+  if (base.some((value) => value >= 6)) return "exposed";
   return portsRead ? "nothing-found" : "could-not-be-read";
 }
 
@@ -138,14 +146,20 @@ export function prioritise(input: { intel: ThreatIntel; recon: Recon; detections
   }
 
   for (const entry of recon.surfaces.filter((surface) => surface.state === "unread")) unread.push(`${SURFACE_LABEL[entry.surface]}：${entry.evidence}`);
+  // The items of the check are most of what is ranked here. Without them the list is not short, it is unread.
+  if (!basics) unread.push("体检这次没有读到：下面的顺序里没有它的各项，不能当成这些项都没问题。");
+  const idle = detections.coverage.filter((row) => row.state === "idle").length;
+  if (idle) unread.push(`报告里有 ${idle} 项技术，Athena 有看它的办法，但值守或门口现在没在运行：等于没人在看。`);
 
   const ranked: Risk[] = risks.sort((a, b) => b.score - a.score || Number(b.factors.usedByThreat) - Number(a.factors.usedByThreat)).map((risk, index) => ({ ...risk, rank: index + 1 }));
-  const verdict = verdictOf(ranked, input.portsRead);
+  const againstReport = intel.techniques.length > 0;
+  // "Nothing found" needs both readings: the ports and the check. With either missing, an empty list says nothing.
+  const verdict = verdictOf(ranked, input.portsRead && basics != null, againstReport);
   const relevantCount = ranked.filter((risk) => risk.factors.usedByThreat).length;
   const relevance = intel.techniques.length
     ? `这份报告的 ${intel.techniques.length} 项技术里，${intel.techniques.filter((item) => item.surface !== "none" && item.surface !== "cloud" && item.surface !== "directory" && item.surface !== "outbound").length} 项在一台个人电脑上有对应的东西；排出来的 ${ranked.length} 项风险里，${relevantCount} 项是报告里的技术用得到的。`
     : "这份报告里没有读出技术，下面是这台电脑平时的顺序。";
-  const summary = `结论：${VERDICT_LABEL[verdict]}。排了 ${ranked.length} 项风险${ranked.length ? `，最前面是「${ranked[0].title}」` : ""}。${unread.length ? `另有 ${unread.length} 项读不到，不能当成没有风险。` : ""}这是按配置和一份报告排出来的顺序，不是保证。`;
+  const summary = `结论：${VERDICT_LABEL[verdict]}。排了 ${ranked.length} 项风险${ranked.length ? `，最前面是「${ranked[0].title}」` : ""}。${unread.length ? `另有 ${unread.length} 项读不到，不能当成没有风险。` : ""}这是按配置${againstReport ? "和一份报告" : ""}排出来的顺序，不是保证。`;
   return { verdict, risks: ranked, unread: [...new Set(unread)], relevance, summary };
 }
 
@@ -160,6 +174,6 @@ export function reportPosture(posture: Posture): string {
     lines.push("");
   }
   if (posture.unread.length) lines.push("## 读不到的（不能当成低风险）", "", ...posture.unread.map((entry) => `- ${entry}`), "");
-  lines.push("## 分数怎么来的", "", "- 影响（1 到 3）乘以可能（1 到 3）；报告里的技术用得到它，加 3；在一条影响为高的路径上，加 1。", "- 结论的规则：有一项报告用得到的风险在 12 分以上、而且这样的风险有三项在 9 分以上，是「显著暴露」；有一项在 9 分以上，是「暴露」。", "- 这两条规则是 Athena 自己定的，写在代码里，可以照着核对。");
+  lines.push("## 分数怎么来的", "", "- 影响（1 到 3）乘以可能（1 到 3）；报告里的技术用得到它，加 3；在一条影响为高的路径上，加 1。", "- 结论的规则：只数报告里的技术用得到的风险。有一项在 12 分以上、而且有三项在 9 分以上，是「显著暴露」；有一项在 9 分以上，是「暴露」。", "- 没有报告（或者报告里没有读出技术）的时候，所有风险都数，没有那 3 分，线也各低 3 分：9 分和 6 分。", "- 这些规则是 Athena 自己定的，写在代码里，可以照着核对。");
   return lines.join("\n");
 }

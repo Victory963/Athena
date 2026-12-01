@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { ensureSeeded } from "@/lib/seed";
-import { PLAYBOOKS, STATION_LABEL, STATUS_LABEL, listSessions, loadSession, runPlaybook, type Glance, type PlaybookName, type Station } from "@/lib/os/playbook";
+import { PLAYBOOKS, STATION_LABEL, STATUS_LABEL, listSessions, loadSession, runPlaybook, sessionClock, type Glance, type PlaybookName, type Station } from "@/lib/os/playbook";
 import { VERDICT_LABEL, type Verdict } from "@/lib/os/playbook/posture";
 import { REPORT_MAX_CHARS } from "@/lib/os/playbook/threat-intel";
 
@@ -47,7 +47,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams: Pr
             </div>
             <div className="text-stone-700">
               {STATUS_LABEL[session.status] ?? session.status}
-              {session.verdict ? ` · 结论：${VERDICT_LABEL[session.verdict as Verdict] ?? session.verdict}` : ""} · {session.startedAt.toISOString().slice(0, 16).replace("T", " ")} · 会话 {session.id}
+              {session.verdict ? ` · 结论：${VERDICT_LABEL[session.verdict as Verdict] ?? session.verdict}` : ""} · {sessionClock(session.startedAt)} · 会话 {session.id}
             </div>
           </div>
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
@@ -122,7 +122,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams: Pr
             {sessions.map((row) => (
               <li key={row.id}>
                 <Link href={`/playbooks?id=${row.id}`} className="underline">
-                  {row.startedAt.toISOString().slice(0, 16).replace("T", " ")}
+                  {sessionClock(row.startedAt)}
                 </Link>{" "}
                 {STATUS_LABEL[row.status] ?? row.status}
                 {row.verdict ? ` · ${VERDICT_LABEL[row.verdict as Verdict] ?? row.verdict}` : ""} · {PLAYBOOKS.find((item) => item.name === row.playbook)?.title ?? row.playbook}：{row.title}
