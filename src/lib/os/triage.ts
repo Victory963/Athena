@@ -87,7 +87,8 @@ const DENIES_EN = /\b(?:don't|do not|doesn't|does not|didn't|did not|isn't|is no
 const NOT_LIVE =
   /演示|(?:文档|文章|资料|手册|书|新闻|报道|博客|论文|幻灯片|ppt|readme)(?:里|上|中)?(?:说|写|讲|提到|介绍)|(?:上|里)写着|教程|例子|示例|演练|模拟|\b(?:demo|docs?|documentation|tutorial|example|drill|simulat\w*|readme|slides?|deck|manual|guide|article|blog|news|paper|screenshot|video|recording|case study)\b|截图|录像|视频里|案例|课上|デモ|テスト|例えば/i;
 
-const CANARY_ZH = /诱饵文件|金丝雀文件|假的?密码(?:文件|文档|表格)/;
+// "Canary 文件夹" is a folder, and Chrome Canary is a browser.
+const CANARY_ZH = /诱饵(?:文件|文档|表格)|金丝雀文件|蜜罐文件|(?<!chrome\s)canary ?文件(?!夹)|假的?密码(?:文件|文档|表格)/i;
 // 被动 on its own is "passive" (被动防御): a canary that was touched is 被动过 / 被动了.
 const CANARY_CHANGE_ZH = /被(?:人|谁)?(?:(?:修改|篡改|替换|覆盖|加密|改名|重命名|移走|清空|改|删)(?:写|过|了|掉|除)*|动(?:过|了)+)|内容变了|变了|改过了|不见了|没了(?!解)|消失了|打不开了/;
 const CANARY_ACTIVE_ZH = /(?:有人|有程序|不知道谁)[^，。]{0,4}(?:动|改|删|碰)(?:了|过)[^，。]{0,8}(?:诱饵文件|金丝雀文件)/;
@@ -138,6 +139,10 @@ function canaryReported(text: string): "confirm" | null {
       const change = CANARY_CHANGE_EN.exec(stated.slice(en.index + en[0].length));
       if (change && change.index <= 60 && !DENIED_BEFORE_EN.test(before) && !DENIES_EN.test(before)) return "confirm";
       if (CANARY_ACTIVE_EN.test(stated) && !DENIES_EN.test(stated.slice(0, CANARY_ACTIVE_EN.exec(stated)?.index ?? 0))) return "confirm";
+      // The file named in English inside a Chinese sentence: "canary file 那个假的表格内容被动过了".
+      const rest = stated.slice(en.index + en[0].length);
+      const mixed = CANARY_CHANGE_ZH.exec(rest);
+      if (mixed && mixed.index <= 30 && !NOT_STATED_ZH.test(stated) && !GENERAL_AFTER_ZH.test(rest.slice(mixed.index + mixed[0].length))) return "confirm";
     }
     const ja = CANARY_JA.exec(stated);
     if (ja) {
@@ -149,7 +154,8 @@ function canaryReported(text: string): "confirm" | null {
 }
 
 // ── many files damaged at once ──
-const FILES = /文件|文档|照片|files?|documents?|photos?|ファイル/i;
+// The asking tier knows more kinds of file than the acting tier below: scans, pictures, videos, archives.
+const FILES = /文件|文档|照片|图片|视频|录音|扫描件|压缩包|表格|图纸|\bpdfs?\b|files?|documents?|photos?|pictures?|images?|videos?|spreadsheets?|ファイル|写真|書類/i;
 /** What the rule looked for before the basics round. Photos were not in it: "很多照片的后缀是 heic" is not a report. */
 const FILES_BEFORE = /文件|文档|files?|documents?/i;
 /** The cues this rule had before the basics round. Either of each is enough, and it cuts, as it always did. */
@@ -162,13 +168,13 @@ const FILES_MANY = /大量|很多|成批|批量|几分钟|突然|lots of|\bmany\
  */
 const FILES_HIT_MORE = /乱码|被[^，。,.]{0,6}删|删(?:除)?了|删光|没了|不见了|消失|\bdeleted\b|\bwiped\b|\bgone\b|暗号化|拡張子|書き換え|削除され/i;
 const FILES_MANY_MORE =
-  /好多|好几|多台|全都|全被|全部|都在被|都变了|都打不开|一个个|一个接一个|几千|上千|几百|成百上千|\ball (?:of )?(?:my|our|the)\b|\bany of my\b|\bthey all\b|\b(?:hundreds|thousands|dozens) of\b|one after another|in bulk|次々|一斉|まとめて|すべて|全て/i;
+  /好多|好几|多台|全都|全被|全部|全变成|全变了|全成了|都变成|都在被|都变了|都打不开|一个个|一个接一个|一堆|一大堆|成堆|一大批|几秒钟?内|短时间内|一下子|几千|上千|几百|成百上千|\ba (?:bunch|pile|ton) of\b|\bwithin seconds\b|\ball (?:of )?(?:my|our|the)\b|\bany of my\b|\bthey all\b|\b(?:hundreds|thousands|dozens) of\b|one after another|in bulk|次々|一斉|まとめて|すべて|全て/i;
 const HAPPENING = /被|都在|变了|变成|打不开|不见了|没了|\b(?:got|are being|is being|were|was|just|have been|has been)\b|can'?t open|cannot open|され|変わっ|開けま/i;
 const UNEXPECTED_NOW = /突然|还在继续|现在还在|正在被|都在被|还在被|一直在被|一个接一个|一个个地?被|接连被|不停地|不是我|我没(?:动|碰|改|删)|没人动|打不开|乱码|陌生|奇怪|莫名|勒索|\b(?:weird|strange|random|unknown|unfamiliar|right now|still going|not me|didn't|did not|ransom)\b|can'?t open|cannot open|されてい|ています|勝手に|開けません|開けない/i;
 /** Encryption done to many files at once is not an everyday event the way deleting and renaming are. */
 const ENCRYPTED_TO_THEM = /暗号化され|被[^，。,.]{0,4}加密|\b(?:got|were|was|are being|is being|have been|has been) encrypted\b(?! (?:with|by|using|at rest|in transit))/i;
 /** Every file's ending changed: the plainest sign there is. */
-const ENDINGS_CHANGED = /(?:后缀|扩展名)[^，。,.]{0,4}(?:全|都)[^，。,.]{0,2}变了|拡張子が(?:全部|すべて)変わ/;
+const ENDINGS_CHANGED = /(?:后缀|扩展名)[^，。,.]{0,4}(?:全|都)[^，。,.]{0,2}变了|(?:全|都)变成了?[^，。,]{0,14}(?:后缀|扩展名)|拡張子が(?:全部|すべて)変わ/;
 /** Something is at it right now: "有人在删我的文件，现在还在删", "Something is deleting my backups right now". */
 const BEING_DONE =
   /(?:有人|有程序|不知道谁|什么东西)[^，。,.]{0,4}(?:在|正在)(?:删|改|加密)[^，。,.]{0,6}(?:文件|文档|照片|备份)|(?:文件|文档|照片|备份)[^，。,.]{0,6}(?:一直|不停地?|还)在被(?:删|改|加密)|\b(?:something|someone|somebody) is (?:deleting|encrypting|renaming|wiping) (?:my|our|the)\b|\b(?:files?|documents?|photos?|backups?) (?:are|is|keep) (?:disappearing|vanishing|being deleted|getting deleted)\b/i;
@@ -214,22 +220,25 @@ function backupsDamaged(text: string): "auto" | "confirm" | null {
 }
 
 // ── several of the owner's own entry points touched at the same moment ──
-const AT_ONCE = /同时|同一时间|同一时刻|同一个时间|几乎同一|前后脚|at the same time|simultaneous(ly)?|\bat once\b|in parallel|同時に|一斉に/i;
+const AT_ONCE = /同时|同一时间|同一时刻|同一个时间|同一分钟|几乎同一|前后脚|at the (?:exact |very )?same (?:time|moment|minute|second|instant)|simultaneous(ly)?|\bat once\b|in parallel|同時に|一斉に/i;
 // "好几个门店", "三台服务器和两个网站": the entry points are counted. The run of numerals is bounded:
 // left open, a line of digits is read again from every digit in it.
 const SEVERAL_COUNTED =
-  /(多|好几|十几|几十|数十|很多|所有|各)(个|台|家|处|套)?[^，。,.]{0,8}(系统|服务器|站点|网站|门店|分行|分支|子公司|设备|入口|网关|vpn|办公室|环境|业务|博客|论坛|后台|邮箱|网盘|账号|机器|电脑|主机|终端)|[两二三四五六七八九十百\d]{1,8}\s{0,3}(个|台|家|处|套)[^，。,.]{0,6}(系统|服务器|站点|网站|门店|分行|分支|设备|入口|网关|账号|主机|电脑|机器|博客|论坛|后台|邮箱|网盘)|multiple|several|dozens of|many of our|all (of )?our|複数の|いくつもの/i;
+  /(多|好几|十几|几十|数十|很多|所有|各)(个|台|家|处|套)?[^，。,.]{0,8}(系统|服务器|站点|网站|门店|分行|分支|子公司|设备|入口|网关|vpn|办公室|环境|业务|博客|论坛|后台|邮箱|网盘|账号|机器|电脑|主机|终端)|[几两二三四五六七八九十百\d]{1,8}\s{0,3}(个|台|家|处|套)[^，。,.]{0,6}(系统|服务器|站点|网站|门店|分行|分支|设备|入口|网关|账号|帐号|账户|主机|电脑|机器|博客|论坛|后台|邮箱|网盘)|multiple|several|dozens of|many of our|all (of )?our|複数の|いくつもの/i;
 // "博客、网盘和家里的 NAS": the entry points are listed. A list is only that when it names systems:
 // "苹果、香蕉和橘子同时被打折了" is a list too.
 const SEVERAL_LISTED = /[^，。,.、]{1,10}、[^，。,.、]{1,10}(、|和|跟|及|以及|还有)[^，。,.]{1,12}/;
 const OWN_ENTRY = /系统|服务器|站点|网站|门店|分行|分支|设备|入口|网关|vpn|账号|帐号|账户|主机|电脑|博客|论坛|后台|邮箱|网盘|nas|路由器|数据库|应用|平台|业务|环境|云(?:账号|盘|主机|服务)/i;
+// The same in English: "my site, my mail server and my VPN". Each entry is a few words, so the reading stays linear.
+const SEVERAL_LISTED_EN = /\b(?:my|our)\s+[\w-]{1,24}(?:\s[\w-]{1,24}){0,2},\s*(?:(?:my|our)\s+)?[\w-]{1,24}(?:\s[\w-]{1,24}){0,2},?\s*(?:and|&)\s+(?:(?:my|our)\s+)?[\w-]{1,24}(?:\s[\w-]{1,24}){0,2}/i;
+const OWN_ENTRY_EN = /\b(?:sites?|websites?|servers?|vpns?|accounts?|mailbox(?:es)?|e-?mail|mail|blogs?|routers?|databases?|apps?|portals?|gateways?|nas|shops?|stores?|backends?|apis?|domains?|laptops?|computers?|machines?|hosts?)\b/i;
 /** Something was done to them. "配置了告警" and "开启了异常登录告警" are the owner setting things up, not this. */
-const TOUCHED = /探测|扫描|试探|触达|告警了|报警了|在告警|都告警|出现[^，。,.]{0,4}(?:异常|告警)|登录失败|异常(?:请求|访问|流量|登录)(?!告警|提醒|通知|检测|保护)|被(?:打(?!折|印|包|开|分|卡|扫)|访问|攻击|探|碰)|被[^，。,.]{0,8}(?:动了|改了|挂了|挂马|操作|登录|控制|接管)|(?:同时|一起|都)在?(?:告警|报警)(?!测试)|勒索信|勒索说明|被黑|中招|\bprobed\b|\bscann|\bgot alerts?\b|\bwere alerted\b|\btargeted\b|\b(?:got|were|was) hit\b|\bransom\b|\bcompromised\b|\bbreached\b|failed log|やられ|攻撃され|侵入され/i;
+const TOUCHED = /探测|扫描|试探|触达|告警了|报警了|在告警|都告警|出现[^，。,.]{0,4}(?:异常|告警)|登录失败|异常(?:请求|访问|流量|登录)(?!告警|提醒|通知|检测|保护)|被(?:打(?!折|印|包|开|分|卡|扫)|访问|攻击|探|碰)|被[^，。,.]{0,8}(?:动了|改了|挂了|挂马|操作|登录|控制|接管)|(?:同时|一起|都)在?(?:告警|报警)(?!测试)|密码[^，。,.]{0,4}被(?:人|谁)?(?:改|重置|换)|被(?:人|谁)?重置|被盗|勒索信|勒索说明|被黑|中招|\b(?:log-?ins?|sign-?ins?) (?:i|we) (?:don'?t|do not|didn'?t|did not) recogni[sz]e\b|\b(?:unrecogni[sz]ed|unknown|unfamiliar|suspicious|strange) (?:log-?ins?|sign-?ins?|sessions?|devices?)\b|\bpasswords? (?:was|were|got|had been|have been|has been) (?:changed|reset)\b|\bdefaced\b|\bhijacked\b|\btaken over\b|\bprobed\b|\bscann|\bgot alerts?\b|\bwere alerted\b|\btargeted\b|\b(?:got|were|was) hit\b|\bransom\b|\bcompromised\b|\bbreached\b|failed log|やられ|攻撃され|侵入され/i;
 const CLAUSE_NOT_STATED =
   /是不是|如果|要是|万一|假如|有没有|是否|会不会|怎么|怎样|如何|为什么|为何|下周|下个月|明天|打算|计划|准备|将要|吗|[?？]|\b(?:if|whether|how|why|next week|tomorrow|plan to|going to)\b|^\s*(?:is|are|did|do|does|have|has|was|were)\b/i;
 /** The owner, or somebody they asked, did it: "我同时扫描了三台电脑", "安全厂商今天同时扫描了我们几十个站点，是授权的". */
 const OWN_ACTIVITY =
-  /(?:我们?|咱们)(?:刚才|刚刚|今天|昨天|昨晚|上午|下午|同时|正在|已经|也|都|在|就)*(?:对|给|把|向)?[^，。,.被]{0,12}(?:扫描|探测|试探|测试|巡检)|(?:我们?|咱们)(?:刚才|刚刚|今天|昨天|同时|正在|已经|也|都|在|就)*(?:登录|访问|操作|改了|动了)|(?:杀毒软件|杀软|监控|探针|巡检脚本|备份软件|脚本|定时任务)[^，。,.被]{0,8}(?:扫描|探测|访问)|是正常的|授权|约好的|安排的|\b(?:we|i)\s+(?:\w+\s+){0,2}(?:scanned|probed|logged|changed|accessed|tested|ran)\b|\b(?:monitor|scanner|antivirus|script|cron job|pipeline)\b[^,.]{0,30}\b(?:probed|scanned|accessed)\b|\bas (?:designed|expected)\b|\bby design\b|\bby (?:my|our) own\b|\bauthori[sz]ed\b|\bscheduled\b|\bpen(?:etration)? ?test/i;
+  /(?<!不是|并非|并不是|不是由)(?:我们?|咱们)(?:刚才|刚刚|今天|昨天|昨晚|上午|下午|同时|正在|已经|也|都|在|就)*(?:对|给|把|向)?[^，。,.被]{0,12}(?:扫描|探测|试探|测试|巡检)|(?<!不是|并非|并不是|不是由)(?:我们?|咱们)(?:刚才|刚刚|今天|昨天|同时|正在|已经|也|都|在|就)*(?:登录|访问|操作|改了|动了)|(?:杀毒软件|杀软|监控|探针|巡检脚本|备份软件|脚本|定时任务)[^，。,.被]{0,8}(?:扫描|探测|访问)|是正常的|授权|约好的|安排的|\b(?:we|i)\s+(?:\w+\s+){0,2}(?:scanned|probed|logged|changed|accessed|tested|ran)\b|\b(?:monitor|scanner|antivirus|script|cron job|pipeline)\b[^,.]{0,30}\b(?:probed|scanned|accessed)\b|\bas (?:designed|expected)\b|\bby design\b|\bby (?:my|our) own\b|\bauthori[sz]ed\b|\bscheduled\b|\bpen(?:etration)? ?test/i;
 
 /**
  * Stated in at least one clause, like the canary report: "好几个网站同时被挂了黑页，是不是被攻击了"
@@ -238,7 +247,7 @@ const OWN_ACTIVITY =
  */
 function campaignReported(text: string): "confirm" | null {
   if (!AT_ONCE.test(text) || OWN_ACTIVITY.test(text) || HEARSAY.test(text)) return null;
-  if (!SEVERAL_COUNTED.test(text) && !(SEVERAL_LISTED.test(text) && OWN_ENTRY.test(text))) return null;
+  if (!SEVERAL_COUNTED.test(text) && !(SEVERAL_LISTED.test(text) && OWN_ENTRY.test(text)) && !(SEVERAL_LISTED_EN.test(text) && OWN_ENTRY_EN.test(text))) return null;
   return clausesOf(text).some((clause) => TOUCHED.test(clause) && !CLAUSE_NOT_STATED.test(clause)) ? "confirm" : null;
 }
 

@@ -139,10 +139,11 @@ function secauditIntent(text: string, asking: boolean): DotIntent | null {
  * "我明天要去医院体检" is not a command, so the bare word counts only at the
  * start of the message. One item can be asked for on its own.
  */
-const BASICS_NAME = /基本功体检|安全体检|基本对策(?:检查|体检)?|基本對策|基本対策|basics check|posture check|(?:安全|基本功|本机|电脑|系统)?(?:体检|體檢)/i;
+// "基本功" on its own is what the check is called for short; like 「体检」 it is a command only when nothing but filler is left around it.
+const BASICS_NAME = /基本功体检|安全体检|基本对策(?:检查|体检)?|基本對策|基本対策|basics check|posture check|(?:安全|基本功|本机|电脑|系统)?(?:体检|體檢)|基本功(?:检查|自查|点检)?/i;
 /** What may stand around the name in a command: a request, a filler, a question about the result. */
 const BASICS_FILLER =
-  /请|帮我|给我|麻烦|再|做|跑|来|开始|启动|一下|一次|一遍|一轮|一回|一个|个|次|遍|轮|回|下|吧|了|吗|呢|看看|看|结果|情况|状态|怎么样|如何|这台|本机|电脑|机器|全面|完整|彻底|给|对|的|\b(?:please|run|do|a|the|my|now|status|result)\b|[\s。.!！?？,，、:：]/gi;
+  /请|帮我|给我|麻烦|再|做|跑|来|开始|启动|过一遍|过一下|过一次|过一轮|走一遍|查一遍|检查一遍|核对一遍|一下|一次|一遍|一轮|一回|一个|个|次|遍|轮|回|下|吧|了|吗|呢|看看|看|结果|情况|状态|怎么样|如何|这台|本机|电脑|机器|全面|完整|彻底|把|给|对|的|\b(?:please|run|do|a|the|my|now|status|result)\b|[\s。.!！?？,，、:：]/gi;
 /** "不用看补丁情况", "别管补丁情况了": the item is named in order to decline it. */
 const DECLINES = /不用|不必|别|不要|甭|算了|\b(?:don't|do not|no need|never mind|skip)\b/i;
 
@@ -212,7 +213,7 @@ const ASKS_CONCEPT =
  * machines it cannot see, and answering with this computer's reading would mislead.
  */
 const NOT_THIS_MACHINE =
-  /手机|照片|相册|网盘|云盘|云备份|夹克|衣服|裤子|袖口|排班|值班表|轮值|朋友|同事|同学|老师|邻居|隔壁|室友|舍友|老板|上司|领导|房东|亲戚|家人|前任|女朋友|男朋友|前女友|前男友|别人|别家|他家|她家|他的|她的|他们|客户|对方|公司|单位|学校|机房|(?<!这台|本)服务器|多少台|几台|哪些(?:服务器|电脑|机器|主机|设备)|(?:所有|全部|各)台?(?:服务器|电脑|机器|主机|设备)|办公电脑|全公司|各部门|我们(?:还有|有|公司|部门|团队)|\b(?:phone|photos?|jacket|team|schedule|friend|coworker|colleague|neighbou?r|roommate|classmate|boss|school|company|office|we|our|us|servers?|machines|computers|laptops|fleet)\b|写真|スマホ|会社|友達|同僚|隣/i;
+  /手机|照片|相册|网盘|云盘|云备份|夹克|衣服|裤子|袖口|外套|大衣|毛衣|衬衫|牛仔裤|裙子|袜子|鞋|背包|书包|帽子|被子|床单|窗帘|沙发|轮胎|车胎|肘|膝盖|领口|破洞|缝补|针线|布料|排班|值班表|轮值|朋友|同事|同学|老师|邻居|隔壁|室友|舍友|老板|上司|领导|房东|亲戚|家人|前任|女朋友|男朋友|前女友|前男友|别人|别家|他家|她家|他的|她的|他们|客户|对方|公司|单位|学校|机房|(?<!这台|本)服务器|多少台|几台|哪些(?:服务器|电脑|机器|主机|设备)|(?:所有|全部|各)台?(?:服务器|电脑|机器|主机|设备)|办公电脑|全公司|各部门|我们(?:还有|有|公司|部门|团队)|\b(?:phone|photos?|jacket|coat|sweater|shirt|jeans|sleeve|elbow|knee|sewing|fabric|tyre|tire|team|schedule|friend|coworker|colleague|neighbou?r|roommate|classmate|boss|school|company|office|we|our|us|servers?|machines|computers|laptops|fleet)\b|写真|スマホ|会社|友達|同僚|隣|上着|ズボン|ジャケット|コート/i;
 /** Longer than this, a sentence that mentions an item is a conversation about it. English takes more characters to say the same thing. */
 const ITEM_QUESTION_MAX = 40;
 const ITEM_QUESTION_MAX_LATIN = 120;
@@ -495,7 +496,12 @@ export function parseIntent(raw: string): DotIntent {
 
   // 7. Questions about the current state get real readings, never a model's guess.
   // Only a real question goes to the readings. "【告警】VPN 网关…登录失败 437 次" is a report, not a question about alerts.
-  if (STATE_QUESTION.test(text) && (isQuestionOnly(text) || /[?？吗]\s*$/.test(text.trim()))) return { kind: "status", asked: true };
+  // A report that an asking rule recognises stays a report when it ends in a question about the state
+  // ("邮箱、网盘和博客后台同时都提示异常登录，怎么回事？"): it goes to the conversation, where it is put
+  // back to the owner as a question before anything is done. Nothing is cut on the way.
+  if (STATE_QUESTION.test(text) && (isQuestionOnly(text) || /[?？吗]\s*$/.test(text.trim()))) {
+    return matchSymptom(text)?.tier === "confirm" ? { kind: "talk" } : { kind: "status", asked: true };
+  }
   if (/状态|现在怎样|适应度/.test(text)) return { kind: "status", asked: asking };
 
   // 8. Running a module takes a verb, or the module's own short name. A topic word alone is talk.
