@@ -29,7 +29,25 @@ export type TriageFamily =
   | "host"
   | "intrusion";
 
-type Rule = { id: string; family: TriageFamily; policy: PolicyClass; slug: string; seen: string; need: RegExp[] };
+/**
+ * `asserted` marks a rule whose cues already demand a change stated as a fact. Such a rule is
+ * heard even when the line also asks something ("诱饵文件内容变了，帮我看看怎么回事").
+ */
+type Rule = {
+  id: string;
+  family: TriageFamily;
+  policy: PolicyClass;
+  slug: string;
+  seen: string;
+  need: RegExp[];
+  asserted?: true;
+  /**
+   * A rule that cannot be said as "every cue somewhere in the line" decides here. "confirm" means
+   * the line is recognised but only ever put to the owner as a question: the cues added in the
+   * basics round are everyday words, and a wrong guess must cost a question, not a cut.
+   */
+  test?: (text: string) => "auto" | "confirm" | null;
+};
 
 /** Where each family lands. Only existing modules, hence only signed actuators or the scope gate. */
 export const FAMILY_MOVE: Record<TriageFamily, Move & { label: string }> = {
@@ -47,6 +65,182 @@ export const FAMILY_MOVE: Record<TriageFamily, Move & { label: string }> = {
 };
 
 const NOVEL = /多了|新增了|新的|陌生|不认识|没见过|来历不明|不是我们?(建|加|创建|装)|unknown|unexpected|unfamiliar|\bnew\b|we did not (create|add)/i;
+
+/** The clauses of a line, each with the punctuation that ends it. A dot inside a file name does not end one. */
+function clausesOf(text: string): string[] {
+  const parts = text.match(/(?:[^，。；！？、,;!?\n.]|\.(?=[A-Za-z0-9]))+[，。；！？、,;!?\n.]*/g) ?? [text];
+  return parts.flatMap((part) => part.split(/\s[—–-]\s|\b(?:but|while|however|whereas)\b|ですが|けれど|けど/i)).filter((part) => part.trim());
+}
+
+/** The clause asks whether, supposes, or speaks in general. None of these states that something happened. */
+const NOT_STATED_ZH =
+  /有没有|是不是|是否|会不会|哪个|哪些|哪一个|谁|如果|要是|万一|假如|假设|假定|设想|倘若|比如|例如|譬如|一旦|只要|每当|的话|就会|才会|才能|才算|就说明|就表示|意味着|会怎|会自动|会报|会通知|通常|一般|没被|没有被|未被|并未|并没有|不曾|从未|不像|不是被|不会被|没发现|没看到|没看见|没觉得|不认为|不觉得|不相信|不信|不可能|并不是|不是(?=诱饵|金丝雀)|这个说法|没有的事|误报|虚惊|假警报|属于|算是|指的是|最先|首先|往往|总是|每次|对不对|打个比方|到时候|哪天|改天|[?？]|吗|么|(?:了没有?|没有|吧)\s*$/;
+const NOT_STATED_EN =
+  /^\s*(?:is|are|was|were|did|does|do|has|have|what|which|who|when|why|how|should|would|could|can)\b|\b(?:if|whether|in case|suppose|supposing|assume|assuming|imagine|let's say|say that|what if|for example|for instance|hypothetically|when|whenever|once|means|would|will|should|trips|fires|doubt|unlikely)\b|\be\.g\.|\?|\bright\s*$|^\s*say\b|\btrigger condition\b|\bfalse (?:alarm|positive)\b/i;
+const NOT_STATED_JA = /もし|仮に|たとえば|例えば|としたら|とすれば|場合|かどうか|でしょうか|ですか|ますか|のか\s*$|かな\s*$|わけでは|誤報|というのは|と書いて|マニュアル|(?:た|る)の\s*$|[?？]/;
+/** What follows the change makes it a remark about such changes, not a report of one: "被改了就落刀", "被删了是最常见的触发方式". */
+const GENERAL_AFTER_ZH = /^(?:你|我|它|athena)?(?:是(?!不是)|就|才|会|时|的时候|的话)/i;
+/** In English a denial stands in front of what it denies: "I don't think the canary file was modified". */
+const DENIES_EN = /\b(?:don't|do not|doesn't|does not|didn't|did not|isn't|is not|wasn't|was not|not|never|no|none|neither|nobody|no one|doubt|false|untrue|wrong)\b/i;
+/** The line is about a demonstration, a document or a test, not about what is happening now. */
+// "文档里" alone is where the owner keeps things ("我放在文档里的诱饵文件"); only "the documents say" is about reading.
+const NOT_LIVE =
+  /演示|(?:文档|文章|资料|手册|书|新闻|报道|博客|论文|幻灯片|ppt|readme)(?:里|上|中)?(?:说|写|讲|提到|介绍)|(?:上|里)写着|教程|例子|示例|演练|模拟|\b(?:demo|docs?|documentation|tutorial|example|drill|simulat\w*|readme|slides?|deck|manual|guide|article|blog|news|paper|screenshot|video|recording|case study)\b|截图|录像|视频里|案例|课上|デモ|テスト|例えば/i;
+
+const CANARY_ZH = /诱饵文件|金丝雀文件|假的?密码(?:文件|文档|表格)/;
+// 被动 on its own is "passive" (被动防御): a canary that was touched is 被动过 / 被动了.
+const CANARY_CHANGE_ZH = /被(?:人|谁)?(?:(?:修改|篡改|替换|覆盖|加密|改名|重命名|移走|清空|改|删)(?:写|过|了|掉|除)*|动(?:过|了)+)|内容变了|变了|改过了|不见了|没了(?!解)|消失了|打不开了/;
+const CANARY_ACTIVE_ZH = /(?:有人|有程序|不知道谁)[^，。]{0,4}(?:动|改|删|碰)(?:了|过)[^，。]{0,8}(?:诱饵文件|金丝雀文件)/;
+const CANARY_EN = /(?<!chrome\s)\b(?:canary|decoy|honey) ?files?\b(?!\s+(?:feature|option|setting|folder|system|mechanism|module|check|deployment|release))/i;
+/** The same said the other way round: somebody did it to the file. */
+const CANARY_ACTIVE_EN = /\b(?:someone|somebody|something|a program|an app|malware)\s+(?:has\s+|just\s+|had\s+)?(?:modified|changed|altered|deleted|renamed|touched|overwrote|overwritten|encrypted|removed|replaced|moved)\s+(?:one of\s+)?(?:my|our|the)\s+(?:canary|decoy|honey) ?files?\b/i;
+// Also the clipped form people type in a hurry: "Canary file modified!".
+const CANARY_CHANGE_EN = /\b(?:was|were|got|has been|have been|is being)\s+(?:just\s+)?(?:modified|changed|altered|deleted|renamed|touched|overwritten|encrypted|removed|replaced)\b|\b(?:is|are) (?:gone|missing)\b|^\s*(?:modified|changed|altered|deleted|renamed|overwritten|encrypted|removed|replaced|gone|missing)\b(?!\s+by\b)|^(?:'s)?\s+(?:contents?|hash|size|name)\s+(?:has\s+|have\s+)?changed\b/i;
+const CANARY_JA = /見張り用ファイル|おとりファイル|囮ファイル|カナリアファイル/;
+const CANARY_CHANGE_JA = /(?:書き換えられ|変更され|改ざんされ|削除され|消され|なくなっ)(?!て?いません|ていない|ませんでした|ましたか|ますか|ていますか|たか|たら|れば|ると|るのは|るのが|ること)/;
+/** Asking what to do about a change that was just stated does not turn the statement into a question. */
+const WHAT_NOW = /(?:(?:该)?怎么办|咋办|怎么回事|怎么处理|怎么恢复|怎么找回|什么情况|怎么搞的|帮我看看|\bwhat (?:should|do) i do\b|\bwhat happened\b|どうすれば(?:いい)?|どうしたら(?:いい)?)[?？]*/gi;
+const DENIED_BEFORE_EN = /\b(?:no|none of(?: the)?|neither|not a single|not one)\s*$/i;
+
+/**
+ * The owner states that a canary file changed.
+ *
+ * The change has to be said about the file, in the same clause, and it has to be stated:
+ * "诱饵文件有没有被动过" and "诱饵文件被动过？" ask, "如果诱饵文件被删了" supposes, "诱饵文件被删了会
+ * 报警" speaks in general, "诱饵文件没被动过" denies, "诱饵文件属于被动防御" is about something
+ * else. A request for help after the statement ("诱饵文件被改了怎么办") leaves it a statement. In
+ * English the noun is a file, so "the canary deployment was changed" is not heard.
+ *
+ * It only ever asks. The watch looks at the real files once a minute and cuts on its own; what the
+ * owner types is put back to the owner as a question first.
+ */
+/** A tag at the very end turns the whole line into a question: "The canary file was modified, right". */
+const ENDS_ASKING = /[,，]\s*(?:right|correct|isn't it|no|对吧|是吧|对不对|是不是|没错吧)\s*[?？]?\s*$/i;
+/** Something read or heard, passed on: "ランサムウェアについての記事を読みました、…そうです". */
+const HEARSAY = /听说|据说|新闻|报道|看到一篇|\bread (?:an? )?(?:article|post|story)\b|\bin the news\b|\bapparently\b|記事|ニュース|そうです|らしい/i;
+
+function canaryReported(text: string): "confirm" | null {
+  if (NOT_LIVE.test(text) || ENDS_ASKING.test(text)) return null;
+  // "我的诱饵文件，被人删了": a comma between the file and what happened to it does not start a new thought.
+  const joined = text.replace(/(诱饵文件|金丝雀文件)[，,]\s*(?=被|不见|没了|内容变|变了)/g, "$1");
+  for (const clause of clausesOf(joined)) {
+    const stated = clause.replace(WHAT_NOW, "");
+    const zh = CANARY_ZH.exec(stated);
+    if (zh) {
+      const after = stated.slice(zh.index + zh[0].length);
+      const change = CANARY_CHANGE_ZH.exec(after);
+      if (change && change.index <= 30 && !NOT_STATED_ZH.test(stated) && !GENERAL_AFTER_ZH.test(after.slice(change.index + change[0].length))) return "confirm";
+    }
+    if (CANARY_ACTIVE_ZH.test(stated) && !NOT_STATED_ZH.test(stated)) return "confirm";
+    const en = CANARY_EN.exec(stated);
+    if (en && !NOT_STATED_EN.test(stated)) {
+      const before = stated.slice(0, en.index);
+      const change = CANARY_CHANGE_EN.exec(stated.slice(en.index + en[0].length));
+      if (change && change.index <= 60 && !DENIED_BEFORE_EN.test(before) && !DENIES_EN.test(before)) return "confirm";
+      if (CANARY_ACTIVE_EN.test(stated) && !DENIES_EN.test(stated.slice(0, CANARY_ACTIVE_EN.exec(stated)?.index ?? 0))) return "confirm";
+    }
+    const ja = CANARY_JA.exec(stated);
+    if (ja) {
+      const change = CANARY_CHANGE_JA.exec(stated.slice(ja.index + ja[0].length));
+      if (change && change.index <= 20 && !NOT_STATED_JA.test(stated)) return "confirm";
+    }
+  }
+  return null;
+}
+
+// ── many files damaged at once ──
+const FILES = /文件|文档|照片|files?|documents?|photos?|ファイル/i;
+/** What the rule looked for before the basics round. Photos were not in it: "很多照片的后缀是 heic" is not a report. */
+const FILES_BEFORE = /文件|文档|files?|documents?/i;
+/** The cues this rule had before the basics round. Either of each is enough, and it cuts, as it always did. */
+const FILES_HIT = /后缀|扩展名|加密|重命名|改名|被改|extensions?|encrypt|renamed?/i;
+const FILES_MANY = /大量|很多|成批|批量|几分钟|突然|lots of|\bmany\b|\bmass\b|within minutes|suddenly/i;
+/**
+ * Cues added in the basics round. They are everyday words ("好几个文件被删了" is also what emptying
+ * the trash looks like), so they count only when something is happening to the files that the line
+ * itself marks as unexpected or still going on, and even then the owner is asked first.
+ */
+const FILES_HIT_MORE = /乱码|被[^，。,.]{0,6}删|删(?:除)?了|删光|没了|不见了|消失|\bdeleted\b|\bwiped\b|\bgone\b|暗号化|拡張子|書き換え|削除され/i;
+const FILES_MANY_MORE =
+  /好多|好几|多台|全都|全被|全部|都在被|都变了|都打不开|一个个|一个接一个|几千|上千|几百|成百上千|\ball (?:of )?(?:my|our|the)\b|\bany of my\b|\bthey all\b|\b(?:hundreds|thousands|dozens) of\b|one after another|in bulk|次々|一斉|まとめて|すべて|全て/i;
+const HAPPENING = /被|都在|变了|变成|打不开|不见了|没了|\b(?:got|are being|is being|were|was|just|have been|has been)\b|can'?t open|cannot open|され|変わっ|開けま/i;
+const UNEXPECTED_NOW = /突然|还在继续|现在还在|正在被|都在被|还在被|一直在被|一个接一个|一个个地?被|接连被|不停地|不是我|我没(?:动|碰|改|删)|没人动|打不开|乱码|陌生|奇怪|莫名|勒索|\b(?:weird|strange|random|unknown|unfamiliar|right now|still going|not me|didn't|did not|ransom)\b|can'?t open|cannot open|されてい|ています|勝手に|開けません|開けない/i;
+/** Encryption done to many files at once is not an everyday event the way deleting and renaming are. */
+const ENCRYPTED_TO_THEM = /暗号化され|被[^，。,.]{0,4}加密|\b(?:got|were|was|are being|is being|have been|has been) encrypted\b(?! (?:with|by|using|at rest|in transit))/i;
+/** Every file's ending changed: the plainest sign there is. */
+const ENDINGS_CHANGED = /(?:后缀|扩展名)[^，。,.]{0,4}(?:全|都)[^，。,.]{0,2}变了|拡張子が(?:全部|すべて)変わ/;
+/** Something is at it right now: "有人在删我的文件，现在还在删", "Something is deleting my backups right now". */
+const BEING_DONE =
+  /(?:有人|有程序|不知道谁|什么东西)[^，。,.]{0,4}(?:在|正在)(?:删|改|加密)[^，。,.]{0,6}(?:文件|文档|照片|备份)|(?:文件|文档|照片|备份)[^，。,.]{0,6}(?:一直|不停地?|还)在被(?:删|改|加密)|\b(?:something|someone|somebody) is (?:deleting|encrypting|renaming|wiping) (?:my|our|the)\b|\b(?:files?|documents?|photos?|backups?) (?:are|is|keep) (?:disappearing|vanishing|being deleted|getting deleted)\b/i;
+
+function filesDamaged(text: string): "auto" | "confirm" | null {
+  if (FILES_BEFORE.test(text) && FILES_HIT.test(text) && FILES_MANY.test(text)) return "auto";
+  if (!FILES.test(text)) return null;
+  const hit = FILES_HIT.test(text) || FILES_HIT_MORE.test(text);
+  const many = FILES_MANY.test(text) || FILES_MANY_MORE.test(text);
+  // A line that explains itself ("是我清理桌面时删的", "by the music tagger I ran") or passes on what
+  // was read somewhere is not asked about.
+  if (readsAsRoutine(text) || HEARSAY.test(text)) return null;
+  if (BEING_DONE.test(text)) return "confirm";
+  if (!hit || !many || !HAPPENING.test(text)) return null;
+  return UNEXPECTED_NOW.test(text) || ENCRYPTED_TO_THEM.test(text) || ENDINGS_CHANGED.test(text) ? "confirm" : null;
+}
+
+// ── backups stopped, deleted or encrypted ──
+const BACKUPS = /备份|卷影|快照|backups?|shadow cop|snapshots?|バックアップ/i;
+/** The cue this rule had before the basics round. It cuts, as it always did. */
+const BACKUPS_HIT = /被[^，。,.]{0,6}(停|删|关|清)|停掉|删了|删除了|清空了|deleted|disabled|stopped|wiped|removed/i;
+/** Backups that are simply gone. It only asks, and not when the line itself says why: a dead disk, a reformat, a retention rule. */
+const BACKUPS_GONE =
+  /删光了|全没了|都没了|(?:文件|快照|副本)[^，。,.]{0,4}少了|少了[^，。,.]{0,6}(?:文件|快照|副本)|不是我们?删的|\b(?:is|are|was|were) (?:all )?(?:gone|empty|missing)\b|everything is gone|全部消え|消えました|なくなりました|削除されてい/i;
+const GONE_FOR_A_REASON = /坏了|损坏|格式化|因为|所以|换了|重装|清理|到期|过期|保留期|策略|\b(?:because|since i|after i|died|failed drive|retention|expired|reformat\w*)\b|壊れ|初期化/i;
+/**
+ * The line the ransomware case turns on: the backups were encrypted too. It has to be said about the
+ * backups, in the same clause ("手机被加密了，所以备份前要先解锁" is about the phone), and it only
+ * asks. A line that says how the backups are kept on purpose is not asked about.
+ */
+const BACKUPS_ENCRYPTED =
+  /(?:备份|卷影|快照)[^，。,.；;！!？?]{0,8}被[^，。,.；;！!？?]{0,4}加密|被[^，。,.；;！!？?]{0,4}加密[^，。,.；;！!？?]{0,4}(?:备份|快照)|\b(?:backups?|snapshots?|shadow copies)\b[^,.;!?]{0,20}\b(?:were|was|got|have been|has been)\s+(?:also\s+|all\s+)?encrypted\b|バックアップ[^、。]{0,8}暗号化され/i;
+const KEPT_ENCRYPTED =
+  /按照|要求|规定|合规|策略|保险柜|保险箱|为了安全|以防|防止|放在|存放|上传前|异地|\b(?:as required|policy|compliance|offsite|off-site|before (?:i|we|uploading|upload)|so (?:that )?(?:nobody|no one)|for safety|at rest|in transit|and stored|with (?:my|our|a) (?:own )?(?:key|passphrase|password))\b/i;
+
+function backupsDamaged(text: string): "auto" | "confirm" | null {
+  if (!BACKUPS.test(text)) return null;
+  if (BACKUPS_HIT.test(text)) return "auto";
+  if (readsAsRoutine(text) || HEARSAY.test(text)) return null;
+  if (BEING_DONE.test(text)) return "confirm";
+  if (BACKUPS_GONE.test(text) && !GONE_FOR_A_REASON.test(text)) return "confirm";
+  return BACKUPS_ENCRYPTED.test(text) && !KEPT_ENCRYPTED.test(text) ? "confirm" : null;
+}
+
+// ── several of the owner's own entry points touched at the same moment ──
+const AT_ONCE = /同时|同一时间|同一时刻|同一个时间|几乎同一|前后脚|at the same time|simultaneous(ly)?|\bat once\b|in parallel|同時に|一斉に/i;
+// "好几个门店", "三台服务器和两个网站": the entry points are counted. The run of numerals is bounded:
+// left open, a line of digits is read again from every digit in it.
+const SEVERAL_COUNTED =
+  /(多|好几|十几|几十|数十|很多|所有|各)(个|台|家|处|套)?[^，。,.]{0,8}(系统|服务器|站点|网站|门店|分行|分支|子公司|设备|入口|网关|vpn|办公室|环境|业务|博客|论坛|后台|邮箱|网盘|账号|机器|电脑|主机|终端)|[两二三四五六七八九十百\d]{1,8}\s{0,3}(个|台|家|处|套)[^，。,.]{0,6}(系统|服务器|站点|网站|门店|分行|分支|设备|入口|网关|账号|主机|电脑|机器|博客|论坛|后台|邮箱|网盘)|multiple|several|dozens of|many of our|all (of )?our|複数の|いくつもの/i;
+// "博客、网盘和家里的 NAS": the entry points are listed. A list is only that when it names systems:
+// "苹果、香蕉和橘子同时被打折了" is a list too.
+const SEVERAL_LISTED = /[^，。,.、]{1,10}、[^，。,.、]{1,10}(、|和|跟|及|以及|还有)[^，。,.]{1,12}/;
+const OWN_ENTRY = /系统|服务器|站点|网站|门店|分行|分支|设备|入口|网关|vpn|账号|帐号|账户|主机|电脑|博客|论坛|后台|邮箱|网盘|nas|路由器|数据库|应用|平台|业务|环境|云(?:账号|盘|主机|服务)/i;
+/** Something was done to them. "配置了告警" and "开启了异常登录告警" are the owner setting things up, not this. */
+const TOUCHED = /探测|扫描|试探|触达|告警了|报警了|在告警|都告警|出现[^，。,.]{0,4}(?:异常|告警)|登录失败|异常(?:请求|访问|流量|登录)(?!告警|提醒|通知|检测|保护)|被(?:打(?!折|印|包|开|分|卡|扫)|访问|攻击|探|碰)|被[^，。,.]{0,8}(?:动了|改了|挂了|挂马|操作|登录|控制|接管)|(?:同时|一起|都)在?(?:告警|报警)(?!测试)|勒索信|勒索说明|被黑|中招|\bprobed\b|\bscann|\bgot alerts?\b|\bwere alerted\b|\btargeted\b|\b(?:got|were|was) hit\b|\bransom\b|\bcompromised\b|\bbreached\b|failed log|やられ|攻撃され|侵入され/i;
+const CLAUSE_NOT_STATED =
+  /是不是|如果|要是|万一|假如|有没有|是否|会不会|怎么|怎样|如何|为什么|为何|下周|下个月|明天|打算|计划|准备|将要|吗|[?？]|\b(?:if|whether|how|why|next week|tomorrow|plan to|going to)\b|^\s*(?:is|are|did|do|does|have|has|was|were)\b/i;
+/** The owner, or somebody they asked, did it: "我同时扫描了三台电脑", "安全厂商今天同时扫描了我们几十个站点，是授权的". */
+const OWN_ACTIVITY =
+  /(?:我们?|咱们)(?:刚才|刚刚|今天|昨天|昨晚|上午|下午|同时|正在|已经|也|都|在|就)*(?:对|给|把|向)?[^，。,.被]{0,12}(?:扫描|探测|试探|测试|巡检)|(?:我们?|咱们)(?:刚才|刚刚|今天|昨天|同时|正在|已经|也|都|在|就)*(?:登录|访问|操作|改了|动了)|(?:杀毒软件|杀软|监控|探针|巡检脚本|备份软件|脚本|定时任务)[^，。,.被]{0,8}(?:扫描|探测|访问)|是正常的|授权|约好的|安排的|\b(?:we|i)\s+(?:\w+\s+){0,2}(?:scanned|probed|logged|changed|accessed|tested|ran)\b|\b(?:monitor|scanner|antivirus|script|cron job|pipeline)\b[^,.]{0,30}\b(?:probed|scanned|accessed)\b|\bas (?:designed|expected)\b|\bby design\b|\bby (?:my|our) own\b|\bauthori[sz]ed\b|\bscheduled\b|\bpen(?:etration)? ?test/i;
+
+/**
+ * Stated in at least one clause, like the canary report: "好几个网站同时被挂了黑页，是不是被攻击了"
+ * states and then asks; "好几个网站同时被挂了黑页吗？" only asks. A new rule of the basics round, so it
+ * only ever asks.
+ */
+function campaignReported(text: string): "confirm" | null {
+  if (!AT_ONCE.test(text) || OWN_ACTIVITY.test(text) || HEARSAY.test(text)) return null;
+  if (!SEVERAL_COUNTED.test(text) && !(SEVERAL_LISTED.test(text) && OWN_ENTRY.test(text))) return null;
+  return clausesOf(text).some((clause) => TOUCHED.test(clause) && !CLAUSE_NOT_STATED.test(clause)) ? "confirm" : null;
+}
 
 const RULES: Rule[] = [
   // ── this machine ──
@@ -182,16 +376,24 @@ const RULES: Rule[] = [
   { id: "exfil-vocab", family: "exfil", policy: "personalized_from_leak", slug: "id-incinerator", seen: "邮件或文件出现向外带走的痕迹", need: [/文件外传|异常下载|数据外带/] },
   // ── destructive bursts ──
   {
+    // The owner tells Athena what the watch would have told the owner: the same landing as the automatic trip.
+    id: "canary-touched",
+    family: "burst",
+    policy: "tool_burst",
+    slug: "ransom-shell",
+    seen: "诱饵文件被改写、删除或改名",
+    asserted: true,
+    need: [],
+    test: canaryReported,
+  },
+  {
     id: "burst-files",
     family: "burst",
     policy: "tool_burst",
     slug: "ransom-shell",
     seen: "大量文件在短时间内被改写或加密",
-    need: [
-      /文件|文档|files?|documents?/i,
-      /后缀|扩展名|加密|重命名|改名|被改|extensions?|encrypt|renamed?/i,
-      /大量|很多|成批|批量|几分钟|突然|lots of|\bmany\b|\bmass\b|within minutes|suddenly/i,
-    ],
+    need: [],
+    test: filesDamaged,
   },
   {
     id: "burst-backups",
@@ -199,7 +401,8 @@ const RULES: Rule[] = [
     policy: "tool_burst",
     slug: "ransom-shell",
     seen: "备份或卷影副本被停掉、删除",
-    need: [/备份|卷影|快照|backups?|shadow cop|snapshots?/i, /被[^，。,.]{0,6}(停|删|关|清)|停掉|删了|删除了|清空了|deleted|disabled|stopped|wiped|removed/i],
+    need: [],
+    test: backupsDamaged,
   },
   {
     id: "burst-lateral",
@@ -257,6 +460,19 @@ const RULES: Rule[] = [
       /失败|堆高|反复|依次尝试|逐个尝试|尝试登录|喷洒|翻了|激增|failed|failures?|repeated|guess|spray|attempts/i,
     ],
   },
+  // ── one operator, many of our entry points at the same moment ──
+  // With AI agents a single attacker can work on dozens of targets at once, each in its own way.
+  // Seen from the defender's side that is several of our own systems being touched together.
+  {
+    id: "campaign-many-at-once",
+    family: "shape",
+    policy: "cadence_regular",
+    slug: "moving-target",
+    seen: "同一时间多个己方入口被触达",
+    asserted: true,
+    need: [],
+    test: campaignReported,
+  },
   // ── machine-like shape ──
   {
     id: "shape-repeat",
@@ -292,7 +508,7 @@ const RULES: Rule[] = [
 ];
 
 const QUESTION =
-  /[?？]|吗|什么|怎么|怎样|如何|为什么|为何|几点|(?<!好)几(个|次|条)(?=[^，。！!；;]*[?？吗呢]|\s*$)|多久|多少|多长|多大|何时|谁(?![都也])|哪|是否|有没有|能不能|可不可以|是不是|区别|讲讲|介绍|比较好$|\b(what|how|why|when|which|who|is there|are there|do you|does|can you|could you)\b/i;
+  /[?？]|吗|什么|怎么|怎样|如何|为什么|为何|几点|(?<!好)几(个|次|条)(?=[^，。！!；;]{0,200}[?？吗呢]|\s*$)|多久|多少|多长|多大|何时|谁(?![都也])|哪|是否|有没有|能不能|可不可以|是不是|区别|讲讲|介绍|比较好$|\b(what|how|why|when|which|who|is there|are there|do you|does|can you|could you)\b/i;
 
 /**
  * Text the owner quotes is what they saw, not what they ask: a ransom note named
@@ -332,8 +548,13 @@ export function looksObserved(text: string): boolean {
   return OBSERVED.test(text) && !isQuestionOnly(text);
 }
 
+// The list as it was before the basics round, and then what that round added. Every addition is tied
+// to the owner as the one who did it: "有人故意把我们的备份删了" and "备份被删了，回收站里也找不到"
+// are reports, and they are cut as they were before.
 const ROUTINE =
-  /按计划|计划内|例行|定期|按(月|季度|年)|维护|升级|迁移|演练|巡检|培训|打算|准备要?|周末会|会暂停|下(周|个月)(来|要|会)|是我(新)?(加|建|改|装|做)的|我们?(刚才?|已经|自己)?(把|给|轮换|改了|加了|删了|关了|停了|导出了?|下载了?|备份了?|加了?密)|已经?(设置|配置|安排|审批|批)好了?|按(流程|规定)|走(过|了)流程|我们?[^，。]{0,6}(改过了|换过了|轮换过了|加过了|整理成)|我(自己)?(刚才|刚刚|刚)?[^，。]{0,4}(登录失败|输错)|as scheduled|scheduled maintenance|\bplanned\b|we are going to|will be|\bwe (rotated|changed|added|removed|migrated)\b|\bi (rotated|changed|added|removed)\b|onboarding|checklist/i;
+  /按计划|计划内|例行|定期|按(月|季度|年)|维护|升级|迁移|演练|巡检|培训|打算|准备要?|周末会|会暂停|下(周|个月)(来|要|会)|是我(新)?(加|建|改|装|做)的|我们?(刚才?|已经|自己)?(把|给|轮换|改了|加了|删了|关了|停了|导出了?|下载了?|备份了?|加了?密)|是我们?(?:自己|亲手|手动|批量|让[^，。]{0,4})?(?:删|清|停|关|移|挪|改)[^，。]{0,4}的|我们?(?:自己|亲手|手动|批量|先)?(?:清空了|清理了|清掉了|删除了|删掉了|停掉了|改名了|重命名了)|已经?(设置|配置|安排|审批|批)好了?|按(流程|规定)|走(过|了)流程|我们?[^，。]{0,6}(改过了|换过了|轮换过了|加过了|整理成)|我(自己)?(刚才|刚刚|刚)?[^，。]{0,4}(登录失败|输错)|as scheduled|scheduled maintenance|\bplanned\b|we are going to|will be|\bwe (rotated|changed|added|removed|migrated)\b|\bi (rotated|changed|added|removed)\b|onboarding|checklist|告警测试|测试告警|压力测试|\b(?:drill|fire drill|exercise|load test|test run)\b|清空了?回收站|\bemptied (?:the |my )?(?:trash|recycle bin)\b|我们?[^，。]{0,6}格式化了|我们?(刚才?|刚刚|已经|昨天|今天|前天|上午|下午|早上|晚上|昨晚|上周|前几天){1,3}(自己|亲手|手动)(把|给|轮换|改了|加了|删了|关了|停了|导出了?|下载了?|备份了?|加了?密)|是我们?自己|我们?[^，。]{0,8}(?:特意|故意|有意)|\b(?:we|i)(?:'ve| have| had)? (?:just )?(?:deleted|renamed|moved|cleaned|wiped|cleared|formatted|disabled)\b(?!\s+(?:nothing|none|no)\b)|\b(?:deleted|renamed|removed|wiped|disabled|stopped) by (?:me|us)\b|\bby (?:my|our) own \w+|\b(?:i|we)\b[^.,;!?]{0,60}\b(?:on purpose|deliberately|intentionally)\b/i;
+/** "不是演练", "This is not a drill": the word is there to say it is real. */
+const NOT_A_DRILL = /不是(?:演练|演习|测试|压力测试|告警测试|例行)|并非演练|\bnot an? (?:drill|exercise|test)\b|\bno drill\b|\bisn'?t an? (?:drill|exercise|test)\b/i;
 const UNEXPECTED =
   /陌生|不认识|没见过|不是我们?|没人|无人|异常|可疑|突然|凭空|来历不明|不明|冒充|假冒|仿冒|伪装|仔细一看|只差|越权|未经|擅自|没(批|授权|安排|找|让|装)过?|不记得|开始(去)?(连|访问|读|扫|调用)|只批了|unknown|unexpected|suspicious|nobody|never seen|not us|impersonat|pretend|not approved|without approval/i;
 const CONSEQUENCE = /之后|以后|后就|结果|\bafter\b/i;
@@ -345,24 +566,74 @@ const CONSEQUENCE = /之后|以后|后就|结果|\bafter\b/i;
  * the owner as a question instead.
  */
 export function readsAsRoutine(text: string): boolean {
-  return ROUTINE.test(text) && !UNEXPECTED.test(text) && !CONSEQUENCE.test(text);
+  return ROUTINE.test(text) && !UNEXPECTED.test(text) && !CONSEQUENCE.test(text) && !NOT_A_DRILL.test(text);
 }
 
-export type Triage = Move & { rule: string; family: TriageFamily; tier: "auto" | "confirm" };
+/** The owner says, in so many words, that nothing is wrong. */
+const ALL_CLEAR =
+  /没事|不用担心|别担心|不必担心|别紧张|不要紧|没问题|没有问题|放心|一切正常|\bnothing(?:'s| is)? wrong\b|\bno worries\b|\ball (?:good|fine)\b|\bit'?s fine\b|\bno problem\b|\bdon'?t worry\b|問題ありません|問題ない|大丈夫|心配(?:いりません|ない|なく)/gi;
+/** The same words turned round: "不放心", "有没有问题", "客服说没问题", "没事吧", "放心不下". */
+const NOT_CLEAR_BEFORE = /(?:不|没法|无法|难以|怎么|哪能|不可能|不是|有|要|说|才不)$/;
+const NOT_CLEAR_AFTER = /^(?:不下|才怪|吗|吧|么|[?？])/;
+const DISBELIEVES = /不信|不相信|才怪|别跟我说|谁说/;
+const OWN_DOING = /我|自己|\b(?:i|we|myself|ourselves)\b|自分/i;
 
-/** Deterministic triage. Returns the first rule whose every cue group matches. */
+function saysAllClear(text: string): boolean {
+  if (DISBELIEVES.test(text)) return false;
+  for (const hit of text.matchAll(ALL_CLEAR)) {
+    const at = hit.index ?? 0;
+    if (!NOT_CLEAR_BEFORE.test(text.slice(0, at)) && !NOT_CLEAR_AFTER.test(text.slice(at + hit[0].length))) return true;
+  }
+  return false;
+}
+
+/**
+ * The owner did it themselves and says it is fine ("我昨天自己把旧项目的备份全删了，腾点空间，没事").
+ * Such a line is not a report of damage and is not asked about either: there is nothing to decide.
+ * "不放心" is the opposite of fine, and what somebody else called fine is not the owner's word.
+ */
+export function ownDoingAndFine(text: string): boolean {
+  return readsAsRoutine(text) && OWN_DOING.test(text) && saysAllClear(text);
+}
+
+/** Why a match is put to the owner as a question: the line reads like their own planned work, or the rule only ever asks. */
+export type AskReason = "routine" | "report";
+
+export type Triage = Move & { rule: string; family: TriageFamily; tier: "auto" | "confirm"; ask?: AskReason };
+
+/**
+ * Deterministic triage. Returns the first rule whose every cue group matches. A rule that would only
+ * ask does not stand in the way of a later one that acts: "备份被加密了，好几台服务器的文件后缀都变了"
+ * fits the newer, asking cues of the files rule and the long-standing cues of the backups rule, and
+ * it is the backups rule that answers, as it did before the asking cues existed.
+ */
 export function matchSymptom(text: string): Triage | null {
-  if (isQuestionOnly(text) || isDraftRequest(text)) return null;
-  const hit = RULES.find((rule) => rule.need.every((cue) => cue.test(text)));
-  if (!hit) return null;
-  return {
-    policy: hit.policy,
-    slug: hit.slug,
-    seen: hit.seen,
-    rule: hit.id,
-    family: hit.family,
-    tier: readsAsRoutine(text) ? "confirm" : "auto",
-  };
+  if (isDraftRequest(text)) return null;
+  const asking = isQuestionOnly(text);
+  const routine = readsAsRoutine(text);
+  // Only for the two rules about files and backups: those are what an owner tidies up on purpose.
+  const tidiedUp = ownDoingAndFine(text);
+  let asked: Triage | null = null;
+  for (const rule of RULES) {
+    if (asking && !rule.asserted) continue;
+    if (tidiedUp && (rule.id === "burst-files" || rule.id === "burst-backups")) continue;
+    if (!rule.need.every((cue) => cue.test(text))) continue;
+    const own = rule.test ? rule.test(text) : "auto";
+    if (!own) continue;
+    const tier = own === "confirm" || routine ? "confirm" : "auto";
+    const hit: Triage = {
+      policy: rule.policy,
+      slug: rule.slug,
+      seen: rule.seen,
+      rule: rule.id,
+      family: rule.family,
+      tier,
+      ...(tier === "confirm" ? { ask: own === "confirm" ? ("report" as const) : ("routine" as const) } : {}),
+    };
+    if (own === "auto") return hit;
+    asked ??= hit;
+  }
+  return asked;
 }
 
 export function triageRuleCount() {

@@ -60,7 +60,10 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
               <span className="shrink-0 text-[11px] text-stone-500">{STATUS[mod.status] ?? mod.status}</span>
             </Link>
           ))}
-          <Link href="/security-audit" className="mt-2 block px-2 py-1.5 text-sm text-stone-700">
+          <Link href="/basics" className="mt-2 block px-2 py-1.5 text-sm text-stone-700">
+            基本功体检
+          </Link>
+          <Link href="/security-audit" className="block px-2 py-1.5 text-sm text-stone-700">
             安全审计
           </Link>
           <Link href="/audit" className="block px-2 py-1.5 text-sm text-stone-700">
@@ -79,16 +82,17 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
             {system?.physicalRisk}/{system?.physicalBudget}
           </div>
           <div className="text-xs text-stone-600">节拍 {system?.tick ?? 0}</div>
-          <form action={killAction} className="ml-auto">
-            <input type="hidden" name="on" value={system?.killSwitch ? "false" : "true"} />
-            <button
-              className={`rounded px-3 py-1.5 text-sm font-medium text-white ${
-                system?.killSwitch ? "bg-stone-700" : "bg-red-700"
-              }`}
-            >
-              {system?.killSwitch ? "松开杀开关" : "按下杀开关"}
-            </button>
-          </form>
+          {system?.killSwitch ? (
+            <form action={killAction} className="ml-auto">
+              <input type="hidden" name="on" value="false" />
+              <button className="rounded bg-stone-700 px-3 py-1.5 text-sm font-medium text-white">松开杀开关</button>
+            </form>
+          ) : (
+            // Pressing it posts a plain form to the one route the front server never limits (api/kill/on).
+            <form method="post" action="/api/kill/on" className="ml-auto">
+              <button className="rounded bg-red-700 px-3 py-1.5 text-sm font-medium text-white">按下杀开关</button>
+            </form>
+          )}
         </header>
         {system?.killSwitch ? (
           <div className="bg-red-800 px-4 py-2 text-sm text-white md:px-6">

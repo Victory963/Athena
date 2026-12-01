@@ -37,7 +37,7 @@ Athena/
 │   ├── preload.cjs               exposes only three methods: hide, list screens, choose a screen
 │   └── launch-config.cjs         the single source of the listen address and port (command line first, then .env)
 ├── prisma/
-│   ├── schema.prisma             definitions of the eight tables
+│   ├── schema.prisma             definitions of the ten tables
 │   ├── seed.ts                   loads the demo data
 │   └── migrations/               SQL that creates the tables
 ├── scripts/
@@ -46,6 +46,9 @@ Athena/
 │   ├── self-check.ts             npm run check: self-check
 │   ├── self-check-audit.ts       the security-audit part of the self-check
 │   ├── security-audit.ts         npm run audit:security: security audit of this repository
+│   ├── basics.ts                 npm run basics: the basics check, ledger backup, canary files
+│   ├── rate-limit.cjs            request limits used by the front server
+│   ├── self-check-basics.ts      the basics-check part of the self-check
 │   ├── defense-eval.ts           npm run eval: defensive evaluation
 │   ├── defense-eval-set.ts       the lines used by the evaluation
 │   ├── warm-guard.ts             forces one calibration of the injection classifier, run by hand
@@ -63,6 +66,7 @@ Athena/
     │   │   ├── modules/[slug]/   a single module
     │   │   ├── audit/            audit ledger
     │   │   ├── security-audit/   security-audit runs (read-only)
+    │   │   ├── basics/           basics-check results (read-only)
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            introduction pages in three languages
     │   └── api/
@@ -101,25 +105,35 @@ All the defensive logic is in this directory: twenty files.
 | `constitution.ts` | 306 | The constitution: the fifteen actions, twenty forbidden items, action effects, fitness, policy shapes, the six layers of law | `CLOSED_ACTUATORS`, `FORBIDDEN`, `EFFECTS`, `fitnessOf`, `inferPolicy`, `reviewCall`, `planMtd` |
 | `catalog.ts` | 505 | Definitions of the twenty-two modules and the seven demo tenants | `MODULES`, `TENANTS`, `moduleBySlug` |
 | `engine.ts` | 751 | The execution engine: observe, infer, propose, evaluate, promote or gate, roll back, tick, kill switch, governance | `executeLoop`, `tickSim`, `decide`, `evaluateDecision`, `rollbackModule`, `resolveGate`, `setKill`, `decideGovernance` |
-| `dot-mind.ts` | 509 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
-| `triage.ts` | 486 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 545 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
+| `triage.ts` | 513 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | The ARTEX adversary profile: read-only fingerprints and the matching moves | `readArtexMove`, `isArtexQuery`, `speakArtexProfile` |
 | `upgrade.ts` | 139 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
 | `model-stack.ts` | 343 | The five-seat model stack: who is on duty, which seat to choose, how to ask | `stackBoard`, `askDefender`, `askLocalSeat`, `askLocalSeatDetailed`, `chooseLightModel`, `pickLane`, `isUncensored`, `isOffenseTool` |
 | `glm-resident.ts` | 233 | The Zhipu GLM channel; identity check of the local GLM server; register of the GLM-5.2 weights | `askGlm`, `glmStatus`, `localGlmReady` |
-| `prompt-rules.ts` | 191 | The two kinds of question in the chat prompt, and the rules that must always be kept; validation of the whole reply and of each sentence | `CHAT_KINDS`, `SEAT_RULES`, `vetReply`, `groundReply`, `unsupportedClaim` |
-| `local-breaker.ts` | 686 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
+| `prompt-rules.ts` | 197 | The two kinds of question in the chat prompt, and the rules that must always be kept; validation of the whole reply and of each sentence | `CHAT_KINDS`, `SEAT_RULES`, `vetReply`, `groundReply`, `unsupportedClaim` |
+| `local-breaker.ts` | 691 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
 | `host-sense.ts` | 205 | Host sensing: process count, listening ports, memory, disk | `senseHost`, `hostPolicyHint`, `parseSsListeners` |
 | `guard-roster.ts` | 130 | The closed roster of injection guards, the local lexicon, the frozen holdout, the on-duty record | `lexiconLabel`, `GUARD_HOLDOUT`, `admitRepo`, `readPin` |
 | `guard-rank.ts` | 191 | Loads classifiers, ranks them on the holdout, turns new classifiers on the Hub into proposals | `activeGuardLabel`, `rankGuards` |
 | `request-guard.ts` | 70 | The guard decision for Athena's own APIs; a pure function | `guardRequest` |
 | `owner-audit.ts` | 73 | Read-only audit of this repository with Semgrep | `auditOwnerRepo` |
 | `security-audit/skill.ts` | 146 | Checks the vendored security-audit skill; extracts its text blocks; runs its two validators | `verifySkill`, `blockText`, `runValidator` |
-| `security-audit/recon.ts` | 259 | Read-only reconnaissance for the security audit: entry points, dangerous sinks, the commit | `reconRepo`, `scanSource`, `architectureSummary` |
+| `security-audit/recon.ts` | 260 | Read-only reconnaissance for the security audit: entry points, dangerous sinks, the commit | `reconRepo`, `scanSource`, `architectureSummary` |
 | `security-audit/ledger.ts` | 228 | The coverage ledger: units, ID encoding, priority, deferral | `seedUnits`, `coverageId`, `huntingOrder`, `defer` |
-| `security-audit/hunt.ts` | 451 | Hunting with the local model, the re-check of "covered", independent verification, quote checks | `huntUnit`, `groundRecord`, `readHunterResult`, `readCoverCheck` |
+| `security-audit/hunt.ts` | 458 | Hunting with the local model, the re-check of "covered", independent verification, quote checks | `huntUnit`, `groundRecord`, `readHunterResult`, `readCoverCheck` |
 | `security-audit/run.ts` | 451 | Run folders, the two structured files, reports, import | `createRun`, `finalizeRun`, `importRun`, `latestRun` |
-| `security-audit/index.ts` | 312 | Starting and closing a run, closing interrupted runs, carrying results onto the ledger, replies | `beginAudit`, `closeStale`, `applyRun`, `speakAuditStatus` |
+| `security-audit/index.ts` | 358 | Starting and closing a run, closing interrupted runs, carrying results onto the ledger, replies | `beginAudit`, `closeStale`, `applyRun`, `speakAuditStatus` |
+| `basics/index.ts` | 315 | The basics check: assembles ten items, orders "do these first", writes the ledger, builds the reply | `runBasics`, `speakBasics`, `latestStored`, `parseFront` |
+| `basics/exposure.ts` | 264 | This computer's own listening ports: reading, classifying, ranking by "impact × reach" | `readExposure`, `rankExposure`, `parseSsProcesses`, `parseWindowsListeners` |
+| `basics/patch.ts` | 235 | Patch reading and grade; remembers since when updates have waited | `readPatch`, `gradePatch`, `notePending` |
+| `basics/backup.ts` | 336 | Ledger snapshot, sha256 manifest, optional encryption, restore drill, backup posture | `createBackup`, `verifyBackup`, `backupPosture` |
+| `basics/canary.ts` | 182 | Canary files: planting, checking, resetting, the trip decision | `plantCanaries`, `checkCanaries`, `canaryDecision` |
+| `basics/credentials.ts` | 204 | Credential checks on `.env`, the build output and the source; names and locations only | `readCredentials`, `scanSourceSecrets`, `findBundleLeaks` |
+| `basics/coverage.ts` | 112 | The hourly watch record | `noteBeat`, `readCoverage` |
+| `basics/retention.ts` | 80 | Retention reading; the explicit clean-up | `readRetention`, `pruneExpired` |
+| `basics/metrics.ts` | 73 | The three quality numbers | `readMetrics`, `speakMetrics` |
+| `basics/remote-login.ts` | 143 | SSH and Remote Desktop settings | `readRemoteLogin`, `parseSshd` |
 | `signals.ts` | 62 | Classification of the three demo shapes | `classifySignal` |
 | `seed-all.ts` | 112 | Loads the demo data, only once | `seedAll` |
 | `dot-ideas.ts` | 181 | The content of the two fixed replies 「第一性原理」 (first principles) and 「创意」 (ideas) | `PRINCIPLES`, `DOT_IDEAS` |
@@ -178,7 +192,7 @@ POST /api/bot {watch: true}
 
 ## 5. Database
 
-SQLite: one file, eight tables. They are defined in `prisma/schema.prisma`.
+SQLite: one file, ten tables. They are defined in `prisma/schema.prisma`.
 
 ```mermaid
 erDiagram
@@ -270,6 +284,29 @@ erDiagram
     boolean merged "always false"
     datetime createdAt
   }
+  PostureCheck {
+    string id PK
+    datetime at
+    string runId "shared by the ten rows of one check"
+    string item "exposure, patch, backup and seven more"
+    string status "ok, attention, action, unknown"
+    int score
+    string summary
+    string detail "JSON: counts and names"
+  }
+  BackupRecord {
+    string id PK
+    datetime at
+    string fileName
+    string location "the backup folder"
+    string deviceId
+    boolean sameDevice "same disk as the ledger or not"
+    int bytes
+    string sha256
+    int rows
+    datetime verifiedAt "nullable"
+    boolean verifyOk "nullable"
+  }
 ```
 
 There are only two real foreign keys: `ModuleState.tenantId` and `SensorReading.tenantId` point to `Tenant`. Antibodies, holdout cases and audit events are tied to a module through the `moduleSlug` string, which the database does not enforce. `SystemState` and `GovernanceProposal` are standalone tables.
@@ -284,6 +321,8 @@ There are only two real foreign keys: `ModuleState.tenantId` and `SensorReading.
 | `Antibody` | Promoted actions: a chain of versions per module, of which only one is active | 0 | Written by the engine on a promotion; deactivated on rollback |
 | `AuditEvent` | The audit ledger | 1 | Written by every path |
 | `GovernanceProposal` | Governance proposals. `merged` never becomes true | 2 | Written when the demo data is loaded, on a scope expansion, every four ticks, and when a new classifier is found; `status` changes when a person approves or rejects |
+| `PostureCheck` | Results of the basics check, one row per item; the rows of one check share `runId`. `detail` holds counts and names only | 0 | Ten rows per check; `npm run basics -- prune --yes` deletes the expired ones |
+| `BackupRecord` | A record per ledger snapshot: file name, sha256, row count, whether it sat on the ledger's disk, the result of the restore drill | 0 | Written by `npm run basics -- backup`; the drill sets `verifiedAt` and `verifyOk` |
 
 Common `action` values in the audit:
 
@@ -297,6 +336,8 @@ Common `action` values in the audit:
 | `athena-dot` | `local_breaker` | The breaker hit |
 | `athena-dot` | `host_sense`, `host_denied` | Athena looked at this computer, or was not allowed to |
 | `athena-dot` | `rank` | Injection guard calibration |
+| `athena-dot` | `basics_check`, `security_audit` | A basics check was run; a security-audit run finished |
+| `human` | `retention_prune` | You deleted expired records in the terminal |
 | `human` | `kill_on`, `kill_off`, `gate_approve`, `gate_reject`, `gate_held`, `rollback`, `approved_by_human`, `rejected`, `seed` | Things a person did in the interface |
 | `kill-switch` | `refused`, `tick_refused`, `rollback_refused`, `gate_refused` | Things the kill switch blocked |
 
@@ -336,6 +377,11 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) | empty | Sends the DeepSeek seat through the Hugging Face Router |
 | `ATHENA_USER_DATA` | empty | The desktop shell's configuration directory. When it is set, this directory is used and is not mixed with the default one; this is for running a second copy of Athena on the same computer |
 | `ATHENA_LIGHT_MODEL` | empty | When this computer has several Qwen3 models, chooses which one the light seat uses. Write the full name shown by `ollama list`; a name that is not in that list, does not contain qwen3, or is uncensored weights is never used |
+| `ATHENA_BACKUP_DIR` | empty | Where ledger backups go. Point it at a folder on another disk |
+| `ATHENA_BACKUP_PASSPHRASE` | empty | Encrypts backups when set; at least 12 characters |
+| `ATHENA_CANARY_DIRS` | empty | Extra folders that get canary files; comma-separated absolute paths |
+| `ATHENA_RETENTION_DAYS` | `180` | How many days the audit ledger is kept, 30 to 3650. Nothing is deleted automatically |
+| `ATHENA_HEADLESS_WATCH` | on | Set to `0` to turn off the server's own once-a-minute watch |
 | `NEXT_TELEMETRY_DISABLED` | Set to `1` by the start scripts | Next.js's anonymous usage statistics |
 
 ## 8. Commands
@@ -354,6 +400,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npm run db:seed` | Loads the demo data only |
 | `npx tsx scripts/warm-guard.ts` | Forces one calibration of the injection classifier and prints the scores |
 | `npm run audit:security` | The latest security-audit run of this repository; add `-- recon` for reconnaissance only, `-- hunt 4` to hunt the first 4 units, `-- import <dir>` to import a coding agent's run |
+| `npm run basics` | The basics check; add `-- item <item>` for one item, `-- backup` to back up the ledger and run the restore drill, `-- verify` to run the drill again, `-- prune --yes` to delete expired records, `-- canary` to look at the canary files |
 
 ## 9. Self-check and evaluation
 
@@ -370,6 +417,7 @@ The **self-check** (`scripts/self-check.ts`) is deterministic and needs neither 
 - the parsers for Linux readings (tested on sample text, not on real events);
 - the launch configuration binds only to loopback by default.
 - the security audit: a changed skill file is refused; the ledger and the records pass the skill's validators; a conclusion without an execution result can only be needs_validation; only this repository is audited (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)).
+- the basics check: parsing of port and patch output; key values appear in no reading; the limiter under a fake clock; a backup changed by one byte fails the restore drill; a canary file that is changed, deleted or renamed trips; data is deleted only on the explicit command (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)).
 
 The **evaluation** (`scripts/defense-eval.ts`) answers the question "is it actually useful": it runs a batch of lines a defender would say through the same decisions, but executes no action. For the lines, the groups and how they are measured, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md).
 

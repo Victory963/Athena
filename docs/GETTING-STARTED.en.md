@@ -319,6 +319,8 @@ The first time you run it, it first downloads Electron (about 158 MB compressed,
 | Update to the latest version | Stop Athena, then run `git pull`, `npm install` and `npm run setup` in that order, then `npm run dev`. If you used the ZIP, download it again |
 | Reset the demo ledger to its initial state | Stop, delete `prisma/dev.db`, run `npm run setup` |
 | Check whether the code has been broken | `npm run check`; if the last line starts with `self-check ok`, all is well |
+| Give this computer a basics check | Say 「体检」 to Athena, or run `npm run basics`. It only reads and changes no setting (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
+| Back up Athena's ledger | Add a line `ATHENA_BACKUP_DIR=…` to `.env`, pointing at a folder on another disk, then run `npm run basics -- backup`. It also runs a restore drill |
 | Uninstall | Stop, delete the whole Athena folder, then delete the state folder: `%LOCALAPPDATA%\athena` on Windows, `~/.local/state/athena` on Linux (the breaker does not run on macOS, so there is usually no such folder there). Remove installed models with `ollama rm model-name` |
 
 ## 11. If something goes wrong
@@ -367,3 +369,15 @@ The two values that `sha256sum` prints must match those in the two `.sha256` fil
 - Do not change `ATHENA_HOST` to `0.0.0.0`. Athena's API has no login; changing it would hand the kill switch and governance approval to anyone on the same network.
 - Write keys only in `.env`. Do not commit them to Git, and do not send screenshots of them to anyone.
 - Athena does not scan or attack anything. Asking it for ways to attack is refused.
+
+## 13. Optional: let a coding agent install it for you
+
+If you already use a coding agent, it can follow this guide and do the steps above for you. The three vendors' official installation guides:
+
+| Agent | Official guide |
+| --- | --- |
+| Claude Code (Anthropic) | [Quickstart](https://code.claude.com/docs/en/quickstart) · [Setup details](https://code.claude.com/docs/en/setup) |
+| Codex (OpenAI) | [Quickstart](https://learn.chatgpt.com/docs/quickstart) · [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
+| Muse Code (Meta) | [Quickstart](https://dev.meta.ai/docs/quickstart) |
+
+The install commands, the text to give the agent, and a few cautions (trust only the official domains; never paste a key into the conversation; tell the agent not to commit or push) are in section 12 of [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md).

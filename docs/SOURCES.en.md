@@ -188,6 +188,19 @@ Other:
 - Test environment: Ubuntu 24.04 on WSL2, Node.js 22.22.2, npm 10.9.7, git 2.43.0, Ollama 0.21.0; Chrome for Testing 149 for the interface tests. The Windows branch and the desktop shell were actually tested on Windows 11 (build 26200) on the same machine: Windows PowerShell 5.1, Node.js 24.11.0, npm 11.6.1, Electron 44.7.2.
 - For the numbers and how they were measured, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md).
 
-## 12. Athena's own licence
+## 12. Research of 2026-11-16: the basics in the age of AI attacks
+
+The research for the basics check, with the source and the state of verification for each item, is in sections 2 and 14 of [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md). Listed here are only the originals that decided the design. This round too used no attack dataset, exploit code, payload or jailbreak corpus.
+
+| Material | Address | Where it is used | Checked |
+| --- | --- | --- | --- |
+| Financial Services Agency and Bank of Japan, "Short-Term Measures for Financial Institutions in Response to Changes in Threat Posed by Frontier AI" (2026-05-22) | https://www.fsa.go.jp/news/r7/sonota/20260522-5/01.pdf · English version https://www.boj.or.jp/en/finsys/release/data/frel260615a.pdf | The nine measures and the ranking by "impact × likelihood" | Primary, read |
+| The Japanese government's Project YATA-Shield (2026-05-18) and the Cabinet Secretariat notices of 9 October and 5 November | https://www.cyber.go.jp/pdf/press/20260518_AI_CS_Package.pdf · https://www.cyber.go.jp/pdf/press/taiou.pdf · https://www.cyber.go.jp/pdf/press/261105_taiou.pdf | The basis for keeping credentials out of source, request limits, data minimisation and protecting backups | Primary, read |
+| US CISA BOD 26-04 (2026-06-10) and BOD 23-01 | https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk | The 14-day and 60-day lines in the patch grade | The directive's text is primary and was read; its table is an image, and the tiers come from secondary accounts |
+| CrowdStrike's report on the South Korean finance incidents (2026-10-07) | https://www.crowdstrike.com/en-us/blog/unknown-threat-actor-uses-artex-to-target-south-korean-finance/ | Confirms the tool in the incidents is ARTEX, the framework Athena already profiles | Primary, read |
+| Anthropic, "Assessing Claude Mythos Preview's cybersecurity capabilities" (2026-04-07) and the Glasswing progress update (2026-05-22) | https://www.anthropic.com/research/mythos-preview · https://www.anthropic.com/news/glasswing-initial-update | The background that fixing cannot keep up with finding | Primary, read |
+| The official installation guides of three coding agents | https://code.claude.com/docs/en/quickstart · https://learn.chatgpt.com/docs/codex/cli · https://dev.meta.ai/docs/quickstart | The links in the deployment guides | Each opened and confirmed on 2026-11-16 |
+
+## 13. Athena's own licence
 
 The repository currently has no `LICENSE` file, and `package.json` has no `license` field either (the licence in GitHub's metadata is empty; verified). Without a licence, under general copyright rules, nobody else has been explicitly granted the right to use, modify or redistribute it. To make it open source, the repository owner needs to choose a licence. Anyone redistributing Athena must also keep the licence notices of the dependencies listed in section 7.

@@ -3,7 +3,7 @@ import { DOT_IDEAS, PRINCIPLES } from "./dot-ideas";
 import { hostPolicyHint, isAllInterfaces, type HostSense } from "./host-sense";
 import { isOffenseTool } from "./model-stack";
 import { isArtexQuery, speakArtexProfile } from "./adversary-artex";
-import { isQuestionOnly, readsAsRoutine } from "./triage";
+import { isQuestionOnly, matchSymptom, readsAsRoutine } from "./triage";
 import { readOpponentMove } from "./upgrade";
 
 export type DotMood = "idle" | "watching" | "thinking" | "gated" | "kill";
@@ -27,7 +27,11 @@ export type DotIntent =
   | { kind: "audit" }
   | { kind: "secaudit"; mode: "status" | "recon" | "hunt" | "import" | "elsewhere"; units: number }
   | { kind: "adversary" }
+  | { kind: "basics"; only: BasicsTopic | null }
   | { kind: "duel"; prompt?: boolean };
+
+/** The items of the basics check. Kept as plain strings here: this file is also read by the page. */
+export type BasicsTopic = "exposure" | "patch" | "credentials" | "ratelimit" | "remote-login" | "backup" | "retention" | "canary" | "coverage" | "metrics";
 
 export type DotSpeech = {
   text: string;
@@ -130,6 +134,246 @@ function secauditIntent(text: string, asking: boolean): DotIntent | null {
   return { kind: "secaudit", mode: "status", units: 0 };
 }
 
+/**
+ * The basics check. The whole check is asked for by name ("体检", "基本对策");
+ * "我明天要去医院体检" is not a command, so the bare word counts only at the
+ * start of the message. One item can be asked for on its own.
+ */
+const BASICS_NAME = /基本功体检|安全体检|基本对策(?:检查|体检)?|基本對策|基本対策|basics check|posture check|(?:安全|基本功|本机|电脑|系统)?(?:体检|體檢)/i;
+/** What may stand around the name in a command: a request, a filler, a question about the result. */
+const BASICS_FILLER =
+  /请|帮我|给我|麻烦|再|做|跑|来|开始|启动|一下|一次|一遍|一轮|一回|一个|个|次|遍|轮|回|下|吧|了|吗|呢|看看|看|结果|情况|状态|怎么样|如何|这台|本机|电脑|机器|全面|完整|彻底|给|对|的|\b(?:please|run|do|a|the|my|now|status|result)\b|[\s。.!！?？,，、:：]/gi;
+/** "不用看补丁情况", "别管补丁情况了": the item is named in order to decline it. */
+const DECLINES = /不用|不必|别|不要|甭|算了|\b(?:don't|do not|no need|never mind|skip)\b/i;
+
+/**
+ * 「体检」 is also a medical check-up, and 「基本对策」 is also a topic. The message is a
+ * command only when nothing is left once the name and the filler are taken out:
+ * "做个体检" and "体检结果怎么样" are; "我明天要去医院体检" and "体检报告出来了吗" are not.
+ */
+function isBasicsCommand(text: string): boolean {
+  const name = BASICS_NAME.exec(text);
+  if (!name) return false;
+  return (text.slice(0, name.index) + text.slice(name.index + name[0].length)).replace(BASICS_FILLER, "").trim() === "";
+}
+const BASICS_TOPIC: [RegExp, BasicsTopic][] = [
+  [/盘点(后门|暴露面|端口)|(后门|暴露面|端口)盘点|裏口|(开着|开了|对外开)(哪些|什么)端口|哪些端口(开着|对外)/, "exposure"],
+  [/补丁(情况|状态|积压)|(打|装)(了)?补丁了吗|有没有(没打的|待装的)?(补丁|更新)|待装(的)?更新|patch status/i, "patch"],
+  [/备份(情况|状态)|有没有备份|上次备份|backup status/i, "backup"],
+  [/(凭据|密钥)(情况|状态|卫生)|密钥(多久|该不该|要不要)换|credential hygiene/i, "credentials"],
+  [/(防守|防御)质量(的?三个(数|指标))?|质量指标/, "metrics"],
+  [/诱饵文件(情况|状态|还在吗)?$|金丝雀文件|canary (files?|status)/i, "canary"],
+  [/值守(情况|覆盖|状态|了多久)/, "coverage"],
+  [/保留期|过期数据/, "retention"],
+  [/远程登录(怎么锁|情况|状态|安全吗)/, "remote-login"],
+  [/(接口|请求)?(限速|次数限制)(情况|状态)?$/, "ratelimit"],
+];
+
+/** The whole check asked for in a full sentence, in English or Japanese. */
+const BASICS_ASK_EN = /\b(?:run|do|start|perform|give me|show me)\b[^.?!\n]{0,24}\b(?:basics|posture) check\b/i;
+const BASICS_ASK_JA = /基本対策(?:の)?(?:チェック|点検|確認|診断)?(?:を)?(?:お願い|して(?:ください|くれ|ほしい)?|やって|実行|頼)/;
+/** The other 体检: a hospital, a doctor, an appointment. */
+const MEDICAL = /医院|医生|大夫|空腹|抽血|验血|体检中心|体检报告|体检套餐|入职体检|年度体检|健康体检|预约|血压|胸片|健康診断|人間ドック|\b(?:doctor|hospital|medical)\b/i;
+
+/**
+ * "帮我做个体检，看看哪里最弱": a command in the first clause, with something said after it.
+ * The first clause must carry a request word, so "体检，明天去" is still not a command.
+ */
+function asksWholeCheck(text: string): boolean {
+  if (MEDICAL.test(text)) return false;
+  if (BASICS_ASK_EN.test(text) || BASICS_ASK_JA.test(text)) return true;
+  const first = text.split(/[，,。；;！!？?\n]/)[0];
+  return first !== text && /请|帮我|给我|麻烦|做|跑|来|开始|启动/.test(first) && isBasicsCommand(first);
+}
+
+/** What each item is called when it is asked about in a sentence. */
+const BASICS_NOUN: [RegExp, BasicsTopic][] = [
+  [/端口|后门|暴露面|监听|裏口|\bopen ports?\b|\blistening\b|ポート/i, "exposure"],
+  [/补丁|(?:系统|安全|待装|没装|落下|积压|可用)的?更新|\bpatch(?:es|ed)?\b|パッチ|更新プログラム/i, "patch"],
+  [/备份|\bbackups?\b|バックアップ/i, "backup"],
+  [/凭据|密钥|\.env|\bapi[ -]?keys?\b|\bcredentials?\b|(?:密码|口令)[^，。,.]{0,10}(?:存放|放得|放在|规范|明文|有效期)|認証情報|秘密鍵/i, "credentials"],
+  [/限速|限流|次数限制|请求(?:上限|限制)|\brate ?limits?\b|レート制限/i, "ratelimit"],
+  [/远程登录|远程桌面|\bssh\b|\brdp\b|\bremote (?:login|desktop)\b|リモート(?:ログイン|デスクトップ)/i, "remote-login"],
+  [/保留期|保存期限|过期的?(?:数据|记录|日志)|(?:该|早该|早就该)(?:清|删)[^，。,.]{0,4}(?:数据|记录|日志)|\bretention\b|保存期間/i, "retention"],
+  [/诱饵文件|诱饵|金丝雀文件|\bcanar(?:y|ies)\b|\bdecoy\b|おとりファイル/i, "canary"],
+  [/值守|盲区|\bwatch coverage\b|見張り/i, "coverage"],
+  [/(?:防守|防御)质量|三个(?:数|数字|指标)|质量指标|\bdefen[cs]e[- ]quality\b/i, "metrics"],
+];
+/** Asks how something stands, or asks Athena to look. */
+const ASKS_STATE_ZH = /了吗|了没|了么|吗|有没有|是不是|是否|多少|哪些|什么时候|什么(?:状况|情况|状态)|多久没|(?<!好)几个|怎么样|如何了|帮我(?:查|看|检查|核对|盘点)|(?:查|看|检查|核对)(?:一下|看|查)|看看/;
+const ASKS_STATE_EN = /\b(?:check|show me|list|tell me|status)\b|\?\s*$/i;
+const ASKS_STATE_JA = /確認|教えて|見せて|どうなって|ありますか|ですか|状況|[?？]\s*$/;
+/** Asks what a thing is or how to do it, or plans ahead: a conversation, not a reading. */
+const ASKS_CONCEPT =
+  /什么是|是什么(?:意思|原理|概念|东西)|是什么[?？]?\s*$|原理|区别|怎么实现|如何实现|怎么做到|(?<!是)怎么(?:做|办|弄|选|配|设置)(?!的)|如何(?:做|选|配置|设置)|为什么|为何|哪个更|哪种更|哪家|这个词|怎么(?:读|翻译|说|写)|英语|英文|一般来说|通常|概念|定义|打算|计划|规划|方案|下个?月|明年|以后|提醒我|建议|推荐|值得|靠谱|\b(?:what is|what's|what are|what should|what happens|what if|what would|what does|what do|difference|how does|how do|how to|how often|how should|how long|when should|best practice|in general|remind me|should i|should we|recommend|explain)\b|とは|違い|仕組み|方法/i;
+/**
+ * Something or somebody else: a phone, photos, a coat, a duty roster, another person's machine,
+ * or a whole fleet. The check reads this one computer; "还有多少台办公电脑没打补丁" asks about
+ * machines it cannot see, and answering with this computer's reading would mislead.
+ */
+const NOT_THIS_MACHINE =
+  /手机|照片|相册|网盘|云盘|云备份|夹克|衣服|裤子|袖口|排班|值班表|轮值|朋友|同事|同学|老师|邻居|隔壁|室友|舍友|老板|上司|领导|房东|亲戚|家人|前任|女朋友|男朋友|前女友|前男友|别人|别家|他家|她家|他的|她的|他们|客户|对方|公司|单位|学校|机房|(?<!这台|本)服务器|多少台|几台|哪些(?:服务器|电脑|机器|主机|设备)|(?:所有|全部|各)台?(?:服务器|电脑|机器|主机|设备)|办公电脑|全公司|各部门|我们(?:还有|有|公司|部门|团队)|\b(?:phone|photos?|jacket|team|schedule|friend|coworker|colleague|neighbou?r|roommate|classmate|boss|school|company|office|we|our|us|servers?|machines|computers|laptops|fleet)\b|写真|スマホ|会社|友達|同僚|隣/i;
+/** Longer than this, a sentence that mentions an item is a conversation about it. English takes more characters to say the same thing. */
+const ITEM_QUESTION_MAX = 40;
+const ITEM_QUESTION_MAX_LATIN = 120;
+
+/**
+ * "系统补丁都打全了吗" asks for the patch reading without using its fixed name. Three things must
+ * hold: the sentence names an item, it asks how the item stands (or asks Athena to look), and it
+ * is not about what the thing is, a plan, or something other than this machine.
+ */
+function itemQuestion(text: string, asking: boolean): DotIntent | null {
+  if (KILL_WORDS.test(text) || (!asking && TICK_WORDS.test(text)) || wouldRun(text, asking) || matchSymptom(text)) return null;
+  const kana = /[\u3040-\u30ff]/.test(text);
+  const han = /[\u4e00-\u9fff]/.test(text);
+  if (text.length > (kana || han ? ITEM_QUESTION_MAX : ITEM_QUESTION_MAX_LATIN) || ASKS_CONCEPT.test(text) || NOT_THIS_MACHINE.test(text)) return null;
+  const asks = kana ? ASKS_STATE_JA.test(text) : han ? ASKS_STATE_ZH.test(text) : ASKS_STATE_EN.test(text);
+  if (!asks) return null;
+  const topics = [...new Set(BASICS_NOUN.filter(([pattern]) => pattern.test(text)).map(([, topic]) => topic))];
+  if (!topics.length) return null;
+  // Two items in one question: the whole check answers both.
+  return { kind: "basics", only: topics.length === 1 ? topics[0] : null };
+}
+
+/** Any mention of the kill switch. A line that holds one is never taken for a request about the check. */
+const KILL_WORDS = /杀开关|kill ?switch|松开杀|恢复运行|unkill/i;
+/** The words that start a tick (a rule further down). */
+const TICK_WORDS = /节拍|演化|升级防守|自动升级/;
+
+/**
+ * The line would run a module: a module's own word together with a verb, or as a short name.
+ * This mirrors the last rule of parseIntent, which the check must not get ahead of.
+ */
+function wouldRun(text: string, asking: boolean): boolean {
+  if (asking || readsAsRoutine(text)) return false;
+  return (SLUG_HINTS.some((item) => item.re.test(text)) && (RUN_CUE.test(text) || text.length <= 6)) || /跑一个|演示|防守一下/.test(text);
+}
+
+/**
+ * The check asked for by its name, or one item by its fixed short name.
+ *
+ * The check only reads, so it gives way to every line that acts: the kill switch, a tick, a module
+ * run. The one exception is a fixed item name such as "盘点暴露面", which is the name of a reading
+ * and wins over the module that shares the word.
+ */
+function basicsIntent(text: string, asking: boolean): DotIntent | null {
+  // "做个体检，再按下杀开关" must press the switch: the stronger command wins.
+  if (KILL_WORDS.test(text) || (!asking && TICK_WORDS.test(text))) return null;
+  // A line that reads as a report of something that happened is not a request for a reading.
+  if (matchSymptom(text)) return null;
+  // The fixed names of the items, in a short line. The name itself may hold a module's word
+  // ("盘点暴露面"); what is left of the line must not ask for a run or a tick ("跑一下通行密钥，再看看补丁情况").
+  // The name has to be the line: "给我三个数", "高速公路限速", "合同保留期多久" share a word with an
+  // item and are about something else. A question about what the thing is, another machine, or a
+  // line that declines the reading is not a request for one either.
+  if (text.length <= 18 && !ASKS_CONCEPT.test(text) && !NOT_THIS_MACHINE.test(text) && !DECLINES.test(text)) {
+    for (const [pattern, topic] of BASICS_TOPIC) {
+      const named = pattern.exec(text);
+      if (!named) continue;
+      const left = text.replace(named[0], "");
+      if (wouldRun(left, asking)) return null;
+      if (left.replace(BASICS_FILLER, "").trim() === "") return { kind: "basics", only: topic };
+    }
+  }
+  if (wouldRun(text, asking)) return null;
+  return isBasicsCommand(text) || asksWholeCheck(text) ? { kind: "basics", only: null } : null;
+}
+
+// ── the kill switch ──
+//
+// Pressing is the safe direction and releasing is the one that can hurt, so the two are read by
+// different rules. A press happens as it always did, on any line that mentions the switch and does
+// not ask about it; and a plain order to press is honoured before anything else that acts. A release
+// happens only when the whole line is an order to release, and nothing in it could mean otherwise.
+
+/** The words for the two orders. */
+const PRESS_PHRASE = String.raw`(?:(?:按下|按住|按|开启|启用|打开|触发)(?:这个|那个)?杀开关|把杀开关(?:按下去?|按住|按|打开)|(?:press|hit|engage|activate|trigger|flip)\s+(?:the\s+)?kill ?switch)`;
+const RELEASE_PHRASE = String.raw`(?:松开杀开关|把杀开关松开|恢复运行|unkill|release\s+(?:the\s+)?kill ?switch)`;
+/** What may stand in front of an order: politeness, urgency, sequence. Nothing that negates, supposes or reports. */
+const ORDER_LEAD = String.raw`(?:请|麻烦|帮我|帮忙|给我|可以了?|现在|那就|那|好了|好的?|行|嗯|确认|是的|对|没事了|没问题了|警报解除|继续|立刻|马上|赶紧|赶快|快点?|先|再|就|直接|你|我要|我命令你|让 ?athena|ok|okay|yes|yep|alright|all clear|all good|it'?s safe now|please|now|just|quick(?:ly)?|immediately|you can|we can|time to|i want you to|go ahead and|go ahead|athena)`;
+const ORDER_GAP = String.raw`[ ，,:：!！、.\-]*`;
+/** What may follow an order inside its own clause. */
+const ORDER_CLOSE = String.raw`(?: ?(?:吧|now|right now|immediately|please|谢谢|thanks|thank you))*[ 。.!！~～]*`;
+/** What may start the rest of the line after an order. */
+const ORDER_NEXT = String.raw`(?:[，,；;。.!！\n] ?| (?:and then|then|and) | ?(?:然后|接着|并且|顺便) ?)`;
+
+const KILL_RELEASE = /松开杀|把杀开关松开|恢复运行|unkill|\brelease\s+(?:the\s+)?kill ?switch\b/i;
+// No quotation marks: a quoted order is somebody's words being passed on ("「松开杀开关」，他说").
+const RELEASE_ORDER = new RegExp(String.raw`^ ?(?<lead>(?:${ORDER_LEAD}${ORDER_GAP})*)${RELEASE_PHRASE}(?<done>了)?${ORDER_CLOSE}(?:${ORDER_NEXT}(?<rest>[\s\S]*))?$`, "i");
+const PRESS_ORDER = new RegExp(String.raw`^ ?(?:${ORDER_LEAD}${ORDER_GAP})*${PRESS_PHRASE}${ORDER_CLOSE}$`, "i");
+/** The line asks what the press or the release would lead to. Then it is a question, whatever its first clause looks like. */
+const ASKS_OUTCOME = /会怎样|会怎么样|会发生什么|有什么后果|有什么影响|\bwhat (?:will |would )?happens?\b|\bthen what\b|\bwhat next\b/i;
+const KILL_ANY = /杀开关|kill ?switch|恢复运行|unkill/i;
+/**
+ * What makes the rest of a line something other than a plain addition to an order: it asks, it
+ * supposes, it says "don't", or it tells what already happened.
+ */
+const NOT_A_COMMAND =
+  /[?？]|吗|么|呢|你觉得|你看|会怎样|会怎么|会发生|会不会|是什么|什么意思|怎么|如何|能不能|可不可以|要不要|该不该|是否|有没有|好不好|行不行|谁|如果|假如|要是|万一|一旦|的话|之后|以后|之前|以前|别|不要|不用|不必|不能|不许|暂时不|先不|勿|已经|刚才|刚刚|^\s*(?:is|are|was|were|did|does|do|has|have)\b|\b(?:what|how|why|when|who|should|can|could|would|if|before|after|once|until|unless|don't|do not|never|not|no)\b/i;
+/** An order taken back in the same breath: "按下杀开关，算了". */
+const RETRACTS_PRESS = /算了|不用了|取消|等等|等一下|等会|别按|不按|\bnever ?mind\b|\bcancel\b|\bhold on\b|\bscratch that\b/i;
+const RETRACTS_RELEASE = /算了|不用了|取消|等等|等一下|等会|别松|不松|他说|她说|他们说|有人说|的原话|\bnever ?mind\b|\bcancel\b|\bwait\b|\bhold on\b|\bscratch that\b|\bnot yet\b|\b(?:he|she|they|someone) (?:said|typed|wrote)\b/i;
+/** "Don't press": the negation stands right in front of the verb. "别等了按下杀开关" negates the waiting, not the press. */
+const NEGATES_PRESS =
+  /(?:别|不要|不用|不必|不能|不许|不可|勿|先不|暂时不|暂不|先别|千万别)(?:急着|马上|立刻|现在|再|去|乱)? ?(?:按下|按住|按|开启|启用|打开|触发|碰|动)(?:这个|那个)?杀开关|(?:别|不要|不用|不必|不能|不许|勿|先别|千万别)把杀开关|\b(?:don'?t|do not|never|not|no need to|shouldn'?t|must not|mustn'?t)\s+(?!hesitate|wait|delay)(?:\w+\s+){0,2}(?:press|hit|engage|activate|trigger|flip|touch)\b/i;
+/** The switch as a subject of talk: its design, its documentation. Its button is not one of these. */
+const KILL_TOPIC =
+  /(?:杀开关|kill ?switch)\s*的(?:原理|设计|思路|作用|用途|意思|含义|位置|状态|历史|说明|文档|逻辑|实现|代码|规则|条件|后果|风险|功能|机制|概念)|\bkill ?switch\s+(?:design|docs?|documentation|logic|code|feature|concept|mechanism)\b/i;
+/** A question about the switch that carries no question mark and no 吗. */
+const KILL_ASKS =
+  /会不会|是不是|是否|能不能|可不可以|要不要|该不该|应不应该|有没有|谁|吗|什么|怎么|怎样|如何|为什么|为何|[?？]|\b(?:what|how|why|who|whether)\b|\bshould (?:i|we)\b|\b(?:can|could|would|will) (?:i|we|you)\b/i;
+const SUPPOSES_KILL = /(?:如果|假如|要是|万一|一旦|假设)[^，。,.!?！？]{0,12}(?:杀开关|kill ?switch)|\b(?:if|suppose|supposing|assuming)\b[^,.!?]{0,40}kill ?switch/i;
+
+/** Runs of blanks become one: the expressions below are read from one end, and a long run of blanks would be read again and again. */
+function squeeze(text: string): string {
+  return text.replace(/[ \t　]+/g, " ").replace(/ ?[\r\n]+ ?/g, "\n").trim();
+}
+
+/** The clauses of a line, each with the punctuation that ends it, so "按下杀开关？" is still a question. */
+function killClauses(text: string): string[] {
+  return (text.match(/[^，。；！？,;!?\n]+[，。；！？,;!?\n]*/g) ?? [text]).flatMap((part) =>
+    part.split(/\.\s+|(?:然后|顺便|并且|接着|再(?=帮|看|查|检|告|跑|做|给))|\b(?:and then|and|then|but)\b/i),
+  );
+}
+
+/**
+ * The line is an order to release, and nothing else. In front of the release words only a polite
+ * or hurrying lead-in; after them only a closing word; and whatever follows as a separate part
+ * must not ask, negate, suppose, take the order back or name the switch again. So "Do not, under
+ * any circumstances, release the kill switch", "松开杀开关太早了", "恢复运行前请先检查备份" and
+ * "松开杀开关，安全吗" release nothing: they are answered with the state.
+ */
+function ordersRelease(text: string): boolean {
+  const line = squeeze(text);
+  if (ASKS_OUTCOME.test(line)) return false;
+  const hit = RELEASE_ORDER.exec(line);
+  if (!hit?.groups) return false;
+  // "可以松开杀开关了" says it is time; "松开杀开关了" on its own says it was done.
+  if (hit.groups.done && !/可以|you can/i.test(hit.groups.lead ?? "")) return false;
+  const rest = (hit.groups.rest ?? "").trim();
+  return !rest || !(NOT_A_COMMAND.test(rest) || RETRACTS_RELEASE.test(rest) || KILL_ANY.test(rest));
+}
+
+/**
+ * A clause of the line is a plain order to press: the words, with at most a lead-in before and a
+ * closing word after. The rest of the line may report or ask something else ("赶紧按下杀开关，是不是
+ * 被入侵了？"); it may not negate the press, suppose it, ask what it would lead to, or take it back.
+ */
+function ordersPress(text: string): boolean {
+  const line = squeeze(text);
+  if (ASKS_OUTCOME.test(line) || NEGATES_PRESS.test(line) || SUPPOSES_KILL.test(line)) return false;
+  const clauses = killClauses(line);
+  const at = clauses.findIndex((clause) => PRESS_ORDER.test(clause.replace(/[ ，,；;、]+$/, "").trim()));
+  return at >= 0 && !RETRACTS_PRESS.test(clauses.slice(at + 1).join(" "));
+}
+
+/** A line that mentions the switch without ordering a press: it negates one, supposes one, asks, or talks about the switch. */
+function pressBlocked(text: string): boolean {
+  const line = squeeze(text);
+  if (NEGATES_PRESS.test(line) || ASKS_OUTCOME.test(line) || KILL_TOPIC.test(line) || SUPPOSES_KILL.test(line)) return true;
+  return killClauses(line).some((clause) => KILL_ANY.test(clause) && KILL_ASKS.test(clause));
+}
+
 /** The owner explicitly asks Athena to look at this machine. Nothing else reads the host. */
 export function asksToSeeHost(text: string): boolean {
   // An ask needs a verb. "我这台电脑的开机自启里出现了…" mentions the machine; it does not ask to look at it.
@@ -192,6 +436,10 @@ export function parseIntent(raw: string): DotIntent {
   // A question that reports nothing never executes anything further down.
   const asking = isQuestionOnly(text);
 
+  // A plain order to press the kill switch is honoured before anything that acts. "赶紧按下杀开关，
+  // 是不是被入侵了？" presses; it does not start a cut on the strength of the second half.
+  if (ordersPress(text)) return { kind: "kill", on: true };
+
   // 3. ARTEX: asking about it → read-only profile; reporting its fingerprint → duel.
   if (isArtexQuery(text)) return { kind: "adversary" };
 
@@ -213,9 +461,15 @@ export function parseIntent(raw: string): DotIntent {
   // `rea` is the tool name, so it needs word boundaries: bare /rea/ also matched "threat", "read", "breach".
   if (/pentagi|pent agi|\brea\b|自托管|镜像/.test(text.toLowerCase())) return { kind: "pentagi" };
 
-  // 5. The kill switch. Asking about it reports its state; it is pressed only by saying so.
-  if (/松开杀|恢复运行|unkill/i.test(text)) return { kind: "kill", on: false };
-  if (/杀开关|kill ?switch/i.test(text)) return asking ? { kind: "status", asked: true } : { kind: "kill", on: true };
+  // 5. The kill switch.
+  //
+  // Releasing is the direction that can hurt, so it takes a line that is an order to release and
+  // nothing else. A line that mentions releasing in any other way ("别松开杀开关", "松开杀开关太早了",
+  // "Don't release the kill switch until I say so") releases nothing and is answered with the state.
+  if (KILL_RELEASE.test(text)) return ordersRelease(text) ? { kind: "kill", on: false } : { kind: "status", asked: true };
+  // Pressing is the safe direction: any mention presses, as before, unless the line asks about the
+  // switch, supposes a press, talks about the switch as a subject, or says "don't press".
+  if (/杀开关|kill ?switch/i.test(text)) return !asking && !pressBlocked(text) ? { kind: "kill", on: true } : { kind: "status", asked: true };
   if (/^(停下|停手|kill)[!！。.\s]*$/i.test(text)) return { kind: "kill", on: true };
 
   // 6. Athena's own shape vocabulary. Not for a plan the owner is describing ("打算加一个新工具，先走审批").
@@ -224,6 +478,13 @@ export function parseIntent(raw: string): DotIntent {
     if (/工具突发|调用突然/.test(text)) return { kind: "signal", shape: "tool_burst" };
     if (/过稳|触达节奏|节奏过于?规律/.test(text)) return { kind: "signal", shape: "cadence" };
   }
+
+  // The basics check reads this machine, so it runs only when asked for: by name, or with a question
+    // about how one item stands ("系统补丁都打全了吗"). It only reads, so it comes after the telemetry
+    // rules ("备份被加密了" is a report), after the kill switch and after the shape vocabulary, and it
+    // steps aside for a tick or a module run further down.
+  const basics = basicsIntent(text, asking) ?? itemQuestion(text, asking);
+  if (basics) return basics;
 
   if (asksToSeeHost(text)) return { kind: "host" };
   if (/次世代|防御架构升级|升级方案/.test(text)) return { kind: "duel", prompt: true };
@@ -321,11 +582,14 @@ export function speakPentagi(): DotSpeech {
  * sounds like planned work, and for every reading proposed by a model: a model
  * may suggest, it may not cut.
  */
-export function speakSuggestion(input: { reading: string; outcome: string; quote: string; by: "rule" | "model" }): DotSpeech {
+export function speakSuggestion(input: { reading: string; outcome: string; quote: string; by: "rule" | "report" | "model" }): DotSpeech {
   const lead =
     input.by === "model"
       ? `我读成「${input.reading}」，依据是你说的「${input.quote}」。这是模型的读法，不是读数。`
-      : `这句里有「${input.reading}」的信号，但听起来像你们自己安排的事。`;
+      : input.by === "report"
+        ? // A typed report recognised by a rule that only ever asks: nothing in it reads like the owner's own doing.
+          `这句像是在报告「${input.reading}」。这是你打字告诉我的，不是我自己读到的，所以先问一句。`
+        : `这句里有「${input.reading}」的信号，但听起来像你们自己安排的事。`;
   return {
     mood: "gated",
     intent: "talk",
@@ -383,6 +647,10 @@ export type WatchReading = {
   tasksOk: boolean;
   startsOk: boolean;
   usersOk: boolean;
+  /** Canary files that were looked at, how many were found changed, and how many sit in a folder that could not be reached. Absent before the first reading. */
+  canaries?: number;
+  canaryTripped?: number;
+  canaryAway?: number;
 };
 
 /** One line of real readings. Shared by the grounded status and by what a seat is told. */
@@ -392,7 +660,10 @@ export function describeWatch(watch: WatchReading | null): string {
   const tasks = watch.tasksOk ? `新计划任务 ${watch.tasks} 个` : "计划任务读不到";
   const starts = watch.startsOk ? `新启动项 ${watch.starts} 个` : "启动项读不到";
   const users = watch.usersOk ? `新凭据 ${watch.users} 个` : "账户读不到";
-  return `本机断路器：${auth}，${tasks}，${starts}，${users}`;
+  // Only what was looked at is called untouched; a canary in a folder that cannot be reached was not looked at.
+  const away = watch.canaryAway ? `，另有 ${watch.canaryAway} 个所在的文件夹现在够不到` : "";
+  const canary = watch.canaries == null ? "" : watch.canaryTripped ? `，诱饵文件 ${watch.canaryTripped} 个被动过${away}` : `，诱饵文件 ${watch.canaries} 个都没被动过${away}`;
+  return `本机断路器：${auth}，${tasks}，${starts}，${users}${canary}`;
 }
 
 /**

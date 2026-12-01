@@ -14,7 +14,9 @@
     "db:migrate": "prisma migrate dev",
     "check": "tsx scripts/self-check.ts",
     "eval": "tsx scripts/defense-eval.ts",
+    "eval:basics": "tsx scripts/basics-eval.ts",
     "audit:security": "tsx scripts/security-audit.ts",
+    "basics": "tsx scripts/basics.ts",
     "bot": "electron .",
     "app": "electron .",
     "glm:install": "hf download unsloth/GLM-5.2-GGUF --include UD-IQ1_S/* --local-dir .cache/glm-5.2/gguf"

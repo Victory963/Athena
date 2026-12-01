@@ -319,6 +319,8 @@ npm run bot
 | 最新版に更新する | 止めてから `git pull`、`npm install`、`npm run setup` を順に実行し、そのあと `npm run dev` を実行します。ZIP を使った場合は、もう一度ダウンロードします |
 | デモ台帳を初期状態に戻す | 止めて、`prisma/dev.db` を削除し、`npm run setup` を実行します |
 | コードが壊れていないか確かめる | `npm run check` を実行します。最後の行が `self-check ok` で始まっていれば問題ありません |
+| このコンピュータの基本対策を点検する | Athena に「体检」と言うか、`npm run basics` を実行します。読むだけで、設定は変えません（[AI-ERA-BASICS.ja.md](AI-ERA-BASICS.ja.md) を参照） |
+| Athena の台帳をバックアップする | `.env` に `ATHENA_BACKUP_DIR=…` の行を加えて別のディスクのフォルダを指し、`npm run basics -- backup` を実行します。復元の演習も一緒に行います |
 | アンインストール | 止めて、Athena のフォルダーをまるごと削除します。さらに状態ディレクトリも削除します：Windows は `%LOCALAPPDATA%\athena`、Linux は `~/.local/state/athena` です（macOS ではブレーカが動かないので、ふつうこのディレクトリはありません）。入れたモデルは `ollama rm モデル名` で削除します |
 
 ## 11. うまくいかないとき
@@ -367,3 +369,15 @@ npm run setup
 - `ATHENA_HOST` を `0.0.0.0` に変えないでください。Athena の API にはログインの仕組みがありません。変えると、キルスイッチとガバナンスの承認を、同じネットワークにいる誰にでも渡すことになります。
 - API キーは `.env` にだけ書いてください。Git にコミットしたり、スクリーンショットを撮って人に送ったりしないでください。
 - Athena は何もスキャンせず、何も攻撃しません。攻撃のやり方を求めると拒否されます。
+
+## 13. 任意：コーディングエージェントに入れてもらう
+
+すでにコーディングエージェントを使っているなら、このガイドのとおりに上の手順を代わりに行わせることができます。3 社の公式の導入ガイド：
+
+| エージェント | 公式ガイド |
+| --- | --- |
+| Claude Code（Anthropic） | [クイックスタート](https://code.claude.com/docs/en/quickstart) · [セットアップの詳細](https://code.claude.com/docs/en/setup) |
+| Codex（OpenAI） | [クイックスタート](https://learn.chatgpt.com/docs/quickstart) · [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
+| Muse Code（Meta） | [クイックスタート](https://dev.meta.ai/docs/quickstart) |
+
+インストールのコマンド、エージェントに渡す文、いくつかの注意（公式ドメインだけを信用する。鍵を対話に貼らない。コミットやプッシュをさせない）は、[AI-ERA-BASICS.ja.md](AI-ERA-BASICS.ja.md) の第 12 節にあります。

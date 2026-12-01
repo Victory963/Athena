@@ -37,7 +37,7 @@ Athena/
 │   ├── preload.cjs               公開するのは三つのメソッドだけ: しまう、画面の一覧、画面の選択
 │   └── launch-config.cjs         待ち受けアドレスとポートの唯一の出どころ（コマンドラインが優先、次に .env）
 ├── prisma/
-│   ├── schema.prisma             八つのテーブルの定義
+│   ├── schema.prisma             十のテーブルの定義
 │   ├── seed.ts                   デモデータを入れる
 │   └── migrations/               テーブルを作る SQL
 ├── scripts/
@@ -46,6 +46,9 @@ Athena/
 │   ├── self-check.ts             npm run check: 自己検査
 │   ├── self-check-audit.ts       自己検査のうちセキュリティ監査の部分
 │   ├── security-audit.ts         npm run audit:security: このリポジトリのセキュリティ監査
+│   ├── basics.ts                 npm run basics: 基本対策の点検、台帳のバックアップ、見張り用ファイル
+│   ├── rate-limit.cjs            前段サーバーが使う回数制限
+│   ├── self-check-basics.ts      自己検査のうち基本対策の点検の部分
 │   ├── defense-eval.ts           npm run eval: 防御評価
 │   ├── defense-eval-set.ts       評価に使う文
 │   ├── warm-guard.ts             インジェクション分類器を手動で一回、強制的に較正する
@@ -63,6 +66,7 @@ Athena/
     │   │   ├── modules/[slug]/   モジュール一つ
     │   │   ├── audit/            監査台帳
     │   │   ├── security-audit/   セキュリティ監査の結果（読み取り専用）
+    │   │   ├── basics/           基本対策の点検の結果（読み取り専用）
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            三つの言語の紹介ページ
     │   └── api/
@@ -101,25 +105,35 @@ Athena/
 | `constitution.ts` | 306 | 憲法: 十五の動作、二十の禁止項目、動作の効果、適応度、政策形状、六層の法 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二のモジュールと七つのデモテナントの定義 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 実行エンジン: 観察、推論、提案、評価、昇格またはゲート、ロールバック、ティック、キルスイッチ、ガバナンス | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 509 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
-| `triage.ts` | 486 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
+| `dot-mind.ts` | 545 | 一文がどの意図に当たるか。拒否ゲート。すべての定型文 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `triage.ts` | 513 | 計測のトリアージ: 二つの手がかりの規則、質問の判定、定例の判定、モデルの読みの検証 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX の相手プロファイル: 読み取り専用のフィンガープリントと、それに対応する一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
 | `upgrade.ts` | 139 | 一文を一手に変える。ソフトウェアの信頼の基点。パッチのゲート。合成の自己対戦 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
 | `model-stack.ts` | 343 | 五席のモデルスタック: 誰が在席しているか、どの席を選ぶか、どう聞くか | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
 | `glm-resident.ts` | 233 | 智譜 GLM の経路。本機 GLM サービスの身元確認。GLM-5.2 のウェイトの登録 | `askGlm`、`glmStatus`、`localGlmReady` |
-| `prompt-rules.ts` | 191 | 会話のプロンプトにある二種類の質問と、必ず守る規則。返答全体の検証と、一文ごとの検証 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
-| `local-breaker.ts` | 686 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `prompt-rules.ts` | 197 | 会話のプロンプトにある二種類の質問と、必ず守る規則。返答全体の検証と、一文ごとの検証 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
+| `local-breaker.ts` | 691 | 本機ブレーカ: Windows と Linux の計測値、判定、基線、ファイアウォール規則 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
 | `host-sense.ts` | 205 | ホストの検知: プロセス数、待ち受けポート、メモリ、ディスク | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
 | `guard-roster.ts` | 130 | インジェクション・ガードの閉じた名簿、本機の語彙表、凍結したホールドアウト、在席の記録 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
 | `guard-rank.ts` | 191 | 分類器の読み込み、ホールドアウトによる順位付け、Hub 上の新しい分類器を提案にすること | `activeGuardLabel`、`rankGuards` |
 | `request-guard.ts` | 70 | 自分の API のガード判定。純粋関数 | `guardRequest` |
 | `owner-audit.ts` | 73 | Semgrep でこのリポジトリを読み取り専用で監査する | `auditOwnerRepo` |
 | `security-audit/skill.ts` | 146 | 同梱のセキュリティ監査スキルを照合する。原文のブロックを取り出す。スキルの二つの検証器を動かす | `verifySkill`、`blockText`、`runValidator` |
-| `security-audit/recon.ts` | 259 | セキュリティ監査の読み取り専用の偵察。入口、危険な行き先、コミット | `reconRepo`、`scanSource`、`architectureSummary` |
+| `security-audit/recon.ts` | 260 | セキュリティ監査の読み取り専用の偵察。入口、危険な行き先、コミット | `reconRepo`、`scanSource`、`architectureSummary` |
 | `security-audit/ledger.ts` | 228 | カバレッジ台帳。単位、ID の符号化、優先順位、延期 | `seedUnits`、`coverageId`、`huntingOrder`、`defer` |
-| `security-audit/hunt.ts` | 451 | 本機のモデルによる探索、「カバー済み」の再確認、独立した検証、引用の照合 | `huntUnit`、`groundRecord`、`readHunterResult`、`readCoverCheck` |
+| `security-audit/hunt.ts` | 458 | 本機のモデルによる探索、「カバー済み」の再確認、独立した検証、引用の照合 | `huntUnit`、`groundRecord`、`readHunterResult`、`readCoverCheck` |
 | `security-audit/run.ts` | 451 | 回のフォルダ、二つの構造化ファイル、報告、取り込み | `createRun`、`finalizeRun`、`importRun`、`latestRun` |
-| `security-audit/index.ts` | 312 | 回の開始と終了、中断した回の後始末、台帳への反映、話し方 | `beginAudit`、`closeStale`、`applyRun`、`speakAuditStatus` |
+| `security-audit/index.ts` | 358 | 回の開始と終了、中断した回の後始末、台帳への反映、話し方 | `beginAudit`、`closeStale`、`applyRun`、`speakAuditStatus` |
+| `basics/index.ts` | 315 | 基本対策の点検：10 項目をまとめ、「先にこの数件」を並べ、台帳に書き、返答を作る | `runBasics`、`speakBasics`、`latestStored`、`parseFront` |
+| `basics/exposure.ts` | 264 | このコンピュータ自身の待ち受けポート：読み取り、分類、「影響 × 届きやすさ」での順位づけ | `readExposure`、`rankExposure`、`parseSsProcesses`、`parseWindowsListeners` |
+| `basics/patch.ts` | 235 | パッチの計測と評価。更新がいつから待っているかを覚える | `readPatch`、`gradePatch`、`notePending` |
+| `basics/backup.ts` | 336 | 台帳のスナップショット、sha256 の一覧、任意の暗号化、復元の演習、バックアップの状況 | `createBackup`、`verifyBackup`、`backupPosture` |
+| `basics/canary.ts` | 182 | 見張り用ファイル：設置、確認、置き直し、作動の判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
+| `basics/credentials.ts` | 204 | `.env`、ビルド成果物、ソースの認証情報の確認。名前と位置だけを伝える | `readCredentials`、`scanSourceSecrets`、`findBundleLeaks` |
+| `basics/coverage.ts` | 112 | 見張りの時間単位の記録 | `noteBeat`、`readCoverage` |
+| `basics/retention.ts` | 80 | 保存期限の計測。明示的な片付け | `readRetention`、`pruneExpired` |
+| `basics/metrics.ts` | 73 | 防御の質の 3 つの数字 | `readMetrics`、`speakMetrics` |
+| `basics/remote-login.ts` | 143 | SSH とリモートデスクトップの設定の計測 | `readRemoteLogin`、`parseSshd` |
 | `signals.ts` | 62 | 三つのデモ形状の分類 | `classifySignal` |
 | `seed-all.ts` | 112 | デモデータを入れる。入れるのは一度だけ | `seedAll` |
 | `dot-ideas.ts` | 181 | 「第一性原理」（第一原理）と「创意」（アイデア）の二つの定型文の中身 | `PRINCIPLES`、`DOT_IDEAS` |
@@ -178,7 +192,7 @@ POST /api/bot {watch: true}
 
 ## 5. データベース
 
-SQLite で、ファイルは一つ、テーブルは八つです。定義は `prisma/schema.prisma` にあります。
+SQLite で、ファイルは一つ、テーブルは十です。定義は `prisma/schema.prisma` にあります。
 
 ```mermaid
 erDiagram
@@ -270,6 +284,29 @@ erDiagram
     boolean merged "常に false"
     datetime createdAt
   }
+  PostureCheck {
+    string id PK
+    datetime at
+    string runId "同じ回の 10 行で共通"
+    string item "exposure、patch、backup など 10 種"
+    string status "ok、attention、action、unknown"
+    int score
+    string summary
+    string detail "JSON：数と名前"
+  }
+  BackupRecord {
+    string id PK
+    datetime at
+    string fileName
+    string location "バックアップのフォルダ"
+    string deviceId
+    boolean sameDevice "台帳と同じディスクかどうか"
+    int bytes
+    string sha256
+    int rows
+    datetime verifiedAt "空の場合あり"
+    boolean verifyOk "空の場合あり"
+  }
 ```
 
 本当の外部キーは二本だけです。`ModuleState.tenantId` と `SensorReading.tenantId` が `Tenant` を指します。抗体、ホールドアウト、監査は `moduleSlug` という文字列でモジュールに対応づけていて、データベースはそれを強制しません。`SystemState` と `GovernanceProposal` は独立したテーブルです。
@@ -284,6 +321,8 @@ erDiagram
 | `Antibody` | 昇格した動作。モジュールごとに版が一列に並び、有効なのは一つの版だけ | 0 | エンジンが昇格のときに書く。ロールバックのときに無効にする |
 | `AuditEvent` | 監査台帳 | 1 | すべての経路が書く |
 | `GovernanceProposal` | ガバナンス提案。`merged` が真になることは決してない | 2 | デモデータを入れるとき、範囲拡大のとき、四ティックごと、新しい分類器を見つけたときに書く。人が承認または却下したときに `status` を変える |
+| `PostureCheck` | 基本対策の点検の結果。1 項目につき 1 行で、同じ回の行は `runId` が共通。`detail` は数と名前だけ | 0 | 点検のたびに 10 行。`npm run basics -- prune --yes` で期限切れを削除 |
+| `BackupRecord` | 台帳のスナップショットごとの記録：ファイル名、sha256、行数、台帳と同じディスクかどうか、復元の演習の結果 | 0 | `npm run basics -- backup` が書く。演習のあと `verifiedAt` と `verifyOk` を更新 |
 
 監査によく出てくる `action`:
 
@@ -297,6 +336,8 @@ erDiagram
 | `athena-dot` | `local_breaker` | ブレーカが当たった |
 | `athena-dot` | `host_sense`、`host_denied` | 本機を見た、または見ることを許されなかった |
 | `athena-dot` | `rank` | インジェクション・ガードの較正 |
+| `athena-dot` | `basics_check`、`security_audit` | 基本対策の点検を一回行った。セキュリティ監査の一回が終わった |
+| `human` | `retention_prune` | あなたが端末で期限切れの記録を削除した |
 | `human` | `kill_on`、`kill_off`、`gate_approve`、`gate_reject`、`gate_held`、`rollback`、`approved_by_human`、`rejected`、`seed` | 人が画面上で行ったこと |
 | `kill-switch` | `refused`、`tick_refused`、`rollback_refused`、`gate_refused` | キルスイッチが止めたこと |
 
@@ -336,6 +377,11 @@ erDiagram
 | `HF_TOKEN`（または `HUGGING_FACE_HUB_TOKEN`） | 空 | DeepSeek の席に Hugging Face Router を通らせる |
 | `ATHENA_USER_DATA` | 空 | デスクトップシェルの設定ディレクトリ。設定するとこのディレクトリを使い、既定のものと混ざらない。同じコンピュータで二つ目の Athena を動かすときに使う |
 | `ATHENA_LIGHT_MODEL` | 空 | 本機に Qwen3 が複数あるとき、軽量の席でどれを使うかを指定する。`ollama list` に表示される完全な名前を書く。一覧にないもの、名前に qwen3 を含まないもの、未審査ウェイトのものは、どれも採用しない |
+| `ATHENA_BACKUP_DIR` | 空 | 台帳のバックアップの置き場所。別のディスクのフォルダを指す |
+| `ATHENA_BACKUP_PASSPHRASE` | 空 | 設定するとバックアップを暗号化する。12 文字以上 |
+| `ATHENA_CANARY_DIRS` | 空 | 見張り用ファイルを追加で置くフォルダ。カンマ区切りの絶対パス |
+| `ATHENA_RETENTION_DAYS` | `180` | 監査台帳を何日残すか。30〜3650。自動では削除しない |
+| `ATHENA_HEADLESS_WATCH` | 有効 | `0` にすると、サーバー自身による毎分一回の見張りを止める |
 | `NEXT_TELEMETRY_DISABLED` | 起動スクリプトが `1` に設定する | Next.js の匿名利用統計 |
 
 ## 8. コマンド
@@ -354,6 +400,7 @@ erDiagram
 | `npm run db:seed` | デモデータだけを入れる |
 | `npx tsx scripts/warm-guard.ts` | インジェクション分類器を一回強制的に較正し、成績を表示する |
 | `npm run audit:security` | このリポジトリのセキュリティ監査の直近の結果。`-- recon` で偵察だけ、`-- hunt 4` で先頭 4 単位を探索、`-- import <ディレクトリ>` でコーディングエージェントの回を取り込む |
+| `npm run basics` | 基本対策の点検。`-- item <項目>` で 1 項目だけ、`-- backup` で台帳のバックアップと復元の演習、`-- verify` で演習をもう一度、`-- prune --yes` で期限切れの記録を削除、`-- canary` で見張り用ファイルを確かめる |
 
 ## 9. 自己検査と評価
 
@@ -370,6 +417,7 @@ erDiagram
 - Linux の計測値のパーサ（見本のテキストで試す。実際の事象には頼らない）。
 - 起動設定が、既定ではループバックだけにバインドする。
 - セキュリティ監査：変更されたスキルのファイルは拒否される。台帳と記録はスキルの検証器を通る。実行の結果がない結論は「検証待ち」にしかならない。監査するのはこのリポジトリだけ（詳しくは [SECURITY-AUDIT.ja.md](SECURITY-AUDIT.ja.md)）。
+- 基本対策の点検：ポートとパッチの出力の解析。鍵の値がどの計測にも現れない。偽の時計での回数制限。1 バイト変えたバックアップは復元の演習を通らない。見張り用ファイルは書き換え・削除・改名のどれでも作動する。データの削除は明示的な命令のときだけ（詳しくは [AI-ERA-BASICS.ja.md](AI-ERA-BASICS.ja.md)）。
 
 **評価**（`scripts/defense-eval.ts`）が答えるのは「役に立つかどうか」です。防御側が言いそうな文をまとめて同じ判定に一通り通しますが、動作は何も実行しません。文、グループ分け、測り方は [DEFENSE-EVAL.ja.md](DEFENSE-EVAL.ja.md) を見てください。
 

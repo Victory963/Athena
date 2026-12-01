@@ -143,7 +143,7 @@ sequenceDiagram
 | 2 | A lone confirmation | 「确认」 (confirm); 「確認」, 「はい」, 「yes」, 「ok」 and similar lines on their own are also accepted | A cut is made only if the previous line left a reading waiting for confirmation |
 | 3 | Asking about ARTEX | 「介绍一下 ARTEX 对手画像」 (introduce the ARTEX adversary profile) | Read-only profile; no cut |
 | 4 | Own-side telemetry (ARTEX fingerprints + two-cue rules) | 「同一个来源一分钟内登录失败了三十多次」 (the same source failed to sign in more than thirty times within one minute) | Duel: picks one signed action |
-| 5 | Fixed topics | 「模型架构」 (model architecture), 「审计本仓库」 (audit this repository), 「安全审计」 (security audit), 「校准分类器」 (calibrate the classifier), 「第一性原理」 (first principles) | The matching explanation or check |
+| 5 | Fixed topics | 「模型架构」 (model architecture), 「审计本仓库」 (audit this repository), 「安全审计」 (security audit), 「体检」 (basics check), 「校准分类器」 (calibrate the classifier), 「第一性原理」 (first principles) | The matching explanation or check |
 | 6 | Kill switch | 「杀开关」 (kill switch), 「松开杀开关」 (release the kill switch); 「杀开关现在是什么状态」 (what state is the kill switch in now) only reports the state | Pressed, released, or only answered |
 | 7 | Athena's own shape words | 「范围扩张」 (scope creep), 「工具突发」 (tool burst), 「节奏过稳」 (cadence too regular) | Gate or duel |
 | 8 | An explicit request to look at this computer | 「看这台电脑」 (look at this computer), 「查一下我的 pc」 (check my pc) | Host sensing |
@@ -243,7 +243,7 @@ Every small-talk line first passes the injection check. The default is a local l
 
 ### 4.9 The local breaker
 
-While the page is visible, it reads this computer every 20 seconds. Of four signals, it takes only one, in this order of priority:
+While the page is visible, it reads this computer every 20 seconds; with no page open, the server reads once a minute by itself (`ATHENA_HEADLESS_WATCH=0` turns that off) and says what it found at the page's next poll. Every reading first looks at Athena's canary files: if one was rewritten, deleted or renamed, the cut is "isolate" and outbound model calls pause (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)). Of the other four signals, it takes only one, in this order of priority:
 
 | Signal | Condition | Module and action chosen |
 | --- | --- | --- |
@@ -302,6 +302,7 @@ In the "What changed on this computer" column, "None" means nothing changed apar
 | 「模型架构」 (model architecture) | Whether each of the five seats is connected, and the uncensored weights that were excluded | Utterance | Checks the model list of local Ollama once |
 | 「审计本仓库」 (audit this repository) | If Semgrep is installed, a read-only scan of `src/lib/os` and `src/app/api/bot`; if not, it stops at the gate | Utterance; when there are hits, one more cut, 「生成内部告知草稿」 (generate an internal notice draft) | Semgrep goes online to fetch its rule sets |
 | 「安全审计」 (security audit), alone or with 「侦察」 (reconnaissance), 「搜寻」 (hunt) or 「导入」 (import) | A read-only audit of this repository that follows the vendored security-audit-skill: report the latest run; or do reconnaissance and the coverage ledger only; or let the local model hunt a few units in the background; or import a run a coding agent produced. Naming someone else's system gets one sentence of explanation | Utterance; leads become pending governance proposals; when an imported run has confirmed findings, one more cut, 「生成内部告知草稿」 (generate an internal notice draft) | Source excerpts go only to the local model; nothing goes online (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)) |
+| 「体检」 (check-up) or 「基本对策」 (basic measures); or one item: 「补丁情况」 (patch status), 「有没有备份」 (is there a backup), 「盘点后门」 (inventory the back doors), 「凭据情况」, 「值守情况」, 「防守质量」 | The basics check: ten readings, each with a grade and a next step, ending with "do these first". It reads this computer's own state only and changes no setting | `basics_check`, plus ten rows of check records | Nothing goes online and no other machine is probed (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
 | 「校准分类器」 (calibrate the classifier) | 「守卫换岗完成……」 (guard handover complete …) or 「守卫复核过了……」 (guard re-checked …) | `rank`; one governance proposal for each newly found classifier | May download classifier weights |
 | 「杀开关」 (kill switch), 「松开杀开关」 (release the kill switch) | Reports the current state | `kill_on` / `kill_off` | None |
 | 「演化」 (evolve) | 「<模块> 走完一圈，状态 …」 ([module] finished a round, status …) | The full set of tick records | None |

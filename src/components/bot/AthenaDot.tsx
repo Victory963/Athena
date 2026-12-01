@@ -75,6 +75,20 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
   const micContext = useRef<AudioContext | null>(null);
   const timers = useRef<{ screen?: number; camera?: number; mic?: number }>({});
   const alerted = useRef<{ screen?: Look; camera?: Look }>({});
+  /**
+   * Ids of the watch findings this page has shown; sent back on the next poll so the server can let go of
+   * them. Kept in localStorage as well: the chat lines are kept there, so after a reload the line is still
+   * on screen and must not be added a second time.
+   */
+  const shownNotices = useRef<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("athena-shown-notices") ?? "[]") as unknown;
+      if (Array.isArray(saved)) shownNotices.current = saved.filter((id): id is string => typeof id === "string").slice(-20);
+    } catch {
+      // nothing saved, or storage is not available
+    }
+  }, []);
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
   const bot = bots.find((item) => item.id === activeId) ?? bots[0];
@@ -129,12 +143,14 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
         const response = await fetch("/api/bot", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ watch: true }),
+          // `ack` names the findings of the background watch that this page has already shown.
+          body: JSON.stringify({ watch: true, ack: shownNotices.current }),
           signal: AbortSignal.timeout(15000),
         });
         if (!response.ok || stop) return;
         const data = (await response.json()) as {
           text?: string | null;
+          notices?: { id: string; text: string }[];
           watch?: {
             failed?: number;
             tasks?: number;
@@ -164,6 +180,19 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
           );
         }
         if (data.stack?.headline) setStackLine(data.stack.headline);
+        // Findings the server's own watch made earlier. The server keeps each one until this page names it
+        // in `ack`, so a reply that was dropped is not the end of the finding; each is said once here.
+        const waiting = Array.isArray(data.notices) ? data.notices : [];
+        for (const notice of waiting) {
+          if (shownNotices.current.includes(notice.id)) continue;
+          sayRef.current(notice.text);
+        }
+        shownNotices.current = [...new Set([...shownNotices.current.filter((id) => waiting.some((notice) => notice.id === id)), ...waiting.map((notice) => notice.id)])];
+        try {
+          window.localStorage.setItem("athena-shown-notices", JSON.stringify(shownNotices.current));
+        } catch {
+          // storage is not available: the ids live for this page only
+        }
         if (data.text) sayRef.current(data.text);
       } catch {
         setGuardLine("本机断路器这一轮没有读到。");

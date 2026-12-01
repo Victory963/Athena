@@ -188,6 +188,19 @@ Athena 不会自动下载下表里的任何生成式模型。规模是模型卡�
 - 测试环境：WSL2 上的 Ubuntu 24.04、Node.js 22.22.2、npm 10.9.7、git 2.43.0、Ollama 0.21.0；界面测试用 Chrome for Testing 149。Windows 分支和桌面壳在同一台机器的 Windows 11（内部版本号 26200）上实测：Windows PowerShell 5.1、Node.js 24.11.0、npm 11.6.1、Electron 44.7.2。
 - 数字和测法见 [DEFENSE-EVAL.zh.md](DEFENSE-EVAL.zh.md)。
 
-## 12. Athena 自己的许可
+## 12. 2026-11-16 的调研：AI 攻击时代的基本功
+
+基本功体检这一轮的调研，逐条的来源和核实情况写在 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md) 的第 2 节和第 14 节。这里只列决定了设计的几份原文。这一轮同样没有用到任何攻击数据集、利用代码、载荷或越狱语料。
+
+| 资料 | 地址 | 用在哪里 | 核对 |
+| --- | --- | --- | --- |
+| 金融厅、日本银行〈フロンティアAIによる脅威変化を踏まえた金融機関等の短期的な対応〉（2026-05-22） | https://www.fsa.go.jp/news/r7/sonota/20260522-5/01.pdf · 英文版 https://www.boj.or.jp/en/finsys/release/data/frel260615a.pdf | 九项对策和「影响 × 可能性」的排序方式 | 一手，已读 |
+| 日本政府 Project YATA-Shield（2026-05-18）和内阁官房 10 月 9 日、11 月 5 日的通知 | https://www.cyber.go.jp/pdf/press/20260518_AI_CS_Package.pdf · https://www.cyber.go.jp/pdf/press/taiou.pdf · https://www.cyber.go.jp/pdf/press/261105_taiou.pdf | 凭据不进源码、限速、数据最小化、备份保护这几项的依据 | 一手，已读 |
+| 美国 CISA BOD 26-04（2026-06-10）和 BOD 23-01 | https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk | 补丁评级里的 14 天和 60 天两条线 | 指令正文一手已读；期限表是图片，分档来自二手解读 |
+| CrowdStrike 关于韩国金融业事件的报告（2026-10-07） | https://www.crowdstrike.com/en-us/blog/unknown-threat-actor-uses-artex-to-target-south-korean-finance/ | 确认事件里的工具是 ARTEX，即 Athena 已有画像的框架 | 一手，已读 |
+| Anthropic〈Assessing Claude Mythos Preview's cybersecurity capabilities〉（2026-04-07）和 Glasswing 进展通报（2026-05-22） | https://www.anthropic.com/research/mythos-preview · https://www.anthropic.com/news/glasswing-initial-update | 「修补跟不上发现」这一背景 | 一手，已读 |
+| 三家编程代理的官方安装指南 | https://code.claude.com/docs/en/quickstart · https://learn.chatgpt.com/docs/codex/cli · https://dev.meta.ai/docs/quickstart | 部署指南里的链接 | 2026-11-16 逐个打开确认 |
+
+## 13. Athena 自己的许可
 
 仓库目前没有 `LICENSE` 文件，`package.json` 也没有 `license` 字段（GitHub 元数据里许可证为空，已核对）。没有许可证时，按一般的著作权规则，别人没有被明确授予使用、修改和再发布的权利。要开源的话，需要仓库主人选一个许可证。再发布 Athena 时，第 7 节里各依赖的许可声明要一并保留。
