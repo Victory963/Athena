@@ -13,7 +13,7 @@ import { describeWatch, parseIntent, speakSuggestion } from "../src/lib/os/dot-m
 import { ITEM_TITLE, fitDetail, gradeExposure, latestStored, parseFront, runBasics, speakBasics } from "../src/lib/os/basics";
 import { SNAPSHOT_NAME, backupPosture, createBackup, decryptBuffer, encryptBuffer, ledgerFile, noteVerification, removeOld, stampOf, usablePassphrase, verifyBackup } from "../src/lib/os/basics/backup";
 import { writeAtomic } from "../src/lib/os/basics/atomic";
-import { CANARY_NAMES, canaryDecision, canaryFolders, checkCanaries, describeTrips, describeUnwatched, ignoredCanaryEntries, plantCanaries, resetCanaries, showFolder, tripFolders, tripKey, tripSignature, unwatchedFolders } from "../src/lib/os/basics/canary";
+import { CANARY_NAMES, canaryDecision, canaryFolders, checkCanaries, describeTrips, describeUnwatched, ignoredCanaryEntries, plantCanaries, resetCanaries, showFolder, tripFolders, tripKey, tripSignature, unwatchedFolders, withCanaryLock } from "../src/lib/os/basics/canary";
 import { gradeCoverage, noteBeat, readCoverage } from "../src/lib/os/basics/coverage";
 import { findBundleLeaks, gitIgnores, gitIgnoresEnv, gradeCredentials, parseEnv, publicSecretNames, readCredentials, scanSourceSecrets, scanText, secretNames, type GitFacts } from "../src/lib/os/basics/credentials";
 import { chooseName, isSystemProcess, kindOf, parseSsProcesses, parseWindowsListeners, rankExposure, scopeOf, type ExposureReading } from "../src/lib/os/basics/exposure";
@@ -594,6 +594,30 @@ export async function checkBasics(live: PrismaClient) {
     await Promise.all(Array.from({ length: 6 }, () => plantCanaries(record5, both)));
     const onDisk = [...(await readdir(path.join(state5, "canary"))), ...(await readdir(docs5))].filter((name) => CANARY_NAMES.includes(name)).length;
     must(onDisk === 4 && (await checkCanaries(record5)).armed === 4 && !(await readdir(state5)).some((name) => name.endsWith(".lock")), "同时布置：盘上的每个诱饵文件都在清单里，锁用完就删");
+    // 排在好几个写的人后面等锁不算「被占用」：锁每换一次手，等待重新计时（盘慢的时候六个人排队会超过五秒）
+    const state5b = path.join(tmp, "state5b");
+    const record5b = path.join(state5b, "canary.json");
+    await mkdir(state5b, { recursive: true });
+    // （等待的上限在这里设成 0.5 秒，好让自检不用真等五秒；规则是同一条）
+    const queued = await Promise.allSettled(
+      Array.from({ length: 5 }, (_, index) =>
+        withCanaryLock(
+          record5b,
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            return index;
+          },
+          500,
+        ),
+      ),
+    );
+    must(queued.every((item) => item.status === "fulfilled") && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "五个各写 0.3 秒的人排队（合起来远超等待上限）：每个都等得到，锁用完就删");
+    // 同一个人占着锁不放：等到上限就放弃，不会一直等
+    const stuck = await Promise.allSettled([
+      withCanaryLock(record5b, () => new Promise((resolve) => setTimeout(resolve, 1500)), 500),
+      new Promise((resolve) => setTimeout(resolve, 100)).then(() => withCanaryLock(record5b, async () => "got it", 500)),
+    ]);
+    must(stuck[0].status === "fulfilled" && stuck[1].status === "rejected" && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "同一个人占着锁超过上限：后来的人放弃并报「被占用」");
     // 诱饵文件的名字上被人放了一个链接：不顺着链接去读别的文件
     if (process.platform !== "win32") {
       const linked = path.join(docs5, CANARY_NAMES[0]);
