@@ -57,6 +57,7 @@
 | 给规则没认出的陈述提一个读法 | **只用本机 Ollama 席位**（`askLocalSeat`） | 只能从十一个固定类别里选；依据必须是原话里的字；仍要你回「确认」 |
 | 注入判定 | 本机文本分类器，不是生成式模型 | 只输出「正常」或「注入」 |
 | 安全审计的搜寻和验证 | **只用本机 Ollama 席位**（直接调 `/api/chat`，只要 JSON） | 只能引用给它看过的源码片段里的文件和行，引文要和原文对得上；结论只能是「待验证」或「驳回」，线索写成治理提案由人决定（见 [SECURITY-AUDIT.zh.md](SECURITY-AUDIT.zh.md)） |
+| 基本功体检、接口限速、诱饵文件、账本备份 | **不用模型** | 全是确定性的代码；断网、没有模型时照常工作（见 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md)） |
 
 落刀永远不由模型决定。模型不在时，防守判断照常进行（见第 3 节）。
 
@@ -166,6 +167,10 @@ Electron 主进程和页面之间只有三条 IPC 通道，由 `preload.cjs` 暴
 | Linux | 自启动项、授权公钥 | 三个目录的文件名和变更时间；`~/.ssh/authorized_keys` 的修改时间 |
 | Linux | 进程数、监听端口、内存、根分区 | `/proc`、`ss -ltnH`、`/proc/meminfo`、`df -Pk /` |
 | 两者 | 有没有装 Semgrep、CodeQL | `semgrep --version`、`codeql --version` |
+| 两者（只在你说「体检」、问到端口这一项，或运行 `npm run basics` 时） | 监听端口和各自的进程名 | Linux：`ss -ltnp`、`ss -lunp`；Windows：`Get-NetTCPConnection`、`Get-NetUDPEndpoint`、`Get-Process`。只留进程名，不留命令行 |
+| 两者（同上） | 补丁状态 | Debian/Ubuntu：`apt list --upgradable`（读本机缓存，不联网）、`/var/log/dpkg.log`；Windows：`Get-HotFix`、更新代理的本机缓存、一个注册表项 |
+| 两者（同上） | 远程登录的设置 | SSH 的 `sshd_config`；Windows 远程桌面的一个注册表值 |
+| 两者（每次值守读数） | Athena 自己的诱饵文件 | 读文件算 sha256，只和布置时记下的比 |
 
 日志原文匹配后即丢弃，只留数量、来源地址和账户名。crontab 的每条命令只留程序名和一段指纹，命令行本身不保留、不显示。
 
@@ -236,6 +241,8 @@ Athena 自己没有任何统计或上报代码。`npm run dev` 和桌面壳启�
 | `.cache/hf/` | 分类器权重 | 删掉即可，下次校准重新下载 |
 | `.cache/glm-5.2/` | GLM-5.2 仓库里的一个配置文件和一段说明；如果你手动跑过 `npm run glm:install`，还有权重 | 删掉即可 |
 | `.cache/security-audit/<仓库名>/run-N/` | 每一轮安全审计的覆盖台账、结构化记录和报告 | 删掉即可；控制台的「安全审计」页随之清空 |
+| 状态目录里新增的五样 | `canary.json` 和 `canary/`（诱饵文件和它们的清单）、`watch-beats.json`（每小时的值守次数）、`patch-pending.json`（每个更新从哪一刻开始等待）、`unseen-notices.json`（值守发现、页面还没显示过的事，只有类别、时间和名字） | 值守次数、等待起点和待说的事删掉即可，下次读数时重建。诱饵文件要重来，运行 `npm run basics -- canary reset`：只删清单而留下诱饵文件，会被当成触发 |
+| `ATHENA_BACKUP_DIR` 指向的文件夹 | 账本的快照和清单。没设口令时不加密，里面有你对 Athena 说过的话 | 你自己管理；Athena 只清掉它自己最旧的快照 |
 | 状态目录：Windows 是 `%LOCALAPPDATA%\athena\`，Linux 是 `~/.local/state/athena/` | `breaker-baseline.json`（计划任务名的基线）、`breaker-seen.json`（已经报过的事）、`breaker.json`（写过的防火墙规则和到期时间） | 删掉即可；下一次读数重新建基线 |
 | 浏览器或桌面壳的本地存储，键名 `athena-bots-v1` | 左栏的会话和每个会话最近 80 条对话 | 在界面上删掉会话，或清浏览器的站点数据 |
 | `.env` | 数据库路径和你填的密钥 | 自己管理，不要提交 |
@@ -243,7 +250,7 @@ Athena 自己没有任何统计或上报代码。`npm run dev` 和桌面壳启�
 ## 6. 永远不读的东西
 
 - 剪贴板和键盘。
-- 文件内容。例外只有两处，而且只取数量和名字：认证日志里匹配到的行、crontab 里的命令。另外，你要求安全审计时，Athena 会只读地读本仓库自己的源码，片段只发给本机模型；别的目录不读。
+- 文件内容。例外只有两处，而且只取数量和名字：认证日志里匹配到的行、crontab 里的命令。体检时还会读 `.env` 里密钥的名字和文件权限，在构建产物和源码里找密钥形状的字符串，读 SSH 的配置文件；密钥的值只在内存里比对，不保存、不显示。另外，你要求安全审计时，Athena 会只读地读本仓库自己的源码，片段只发给本机模型；别的目录不读。
 - 进程的命令行参数。只读进程名。
 - 屏幕和摄像头画面不离开页面：在页面里缩成 96×54 的小图，只算亮度、红色占比和变化量。麦克风只算音量，不转文字。
 - 局域网里的其他机器。Athena 不扫描任何东西。

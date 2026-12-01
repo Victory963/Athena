@@ -281,6 +281,8 @@ npm run bot
 | 更新到最新版 | 停止后依次运行 `git pull`、`npm install`、`npm run setup`，再 `npm run dev`。用 ZIP 的话重新下载一次 |
 | 让演示账本回到初始状态 | 停止，删除 `prisma/dev.db`，运行 `npm run setup` |
 | 检查代码有没有被改坏 | `npm run check`，最后一行以 `self-check ok` 开头就没问题 |
+| 给这台电脑做一次基本功体检 | 对 Athena 说「体检」，或运行 `npm run basics`。它只读，不改任何设置（见 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md)） |
+| 备份 Athena 的账本 | 在 `.env` 里加一行 `ATHENA_BACKUP_DIR=…`，指向另一块盘上的文件夹，然后运行 `npm run basics -- backup`。它会顺带做一次恢复演练 |
 | 卸载 | 停止，删除整个 Athena 文件夹；再删除状态目录：Windows 是 `%LOCALAPPDATA%\athena`，Linux 是 `~/.local/state/athena`（macOS 上断路器不运行，一般没有这个目录）。装过的模型用 `ollama rm 模型名` 删除 |
 
 ## 11. 出错了怎么办
@@ -329,3 +331,15 @@ npm run setup
 - 不要把 `ATHENA_HOST` 改成 `0.0.0.0`。Athena 的接口没有登录，改了等于把杀开关和治理审批交给同一个网络里的任何人。
 - 密钥只写在 `.env` 里。不要提交到 Git，不要截图发给别人。
 - Athena 不扫描、不攻击任何东西。问它要进攻做法会被拒绝。
+
+## 13. 可选：让编程代理替你装
+
+如果你已经在用编程代理，可以让它照着这份指南替你做上面的步骤。三家的官方安装指南：
+
+| 代理 | 官方指南 |
+| --- | --- |
+| Claude Code（Anthropic） | [快速上手](https://code.claude.com/docs/en/quickstart) · [安装细节](https://code.claude.com/docs/en/setup) |
+| Codex（OpenAI） | [快速上手](https://learn.chatgpt.com/docs/quickstart) · [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
+| Muse Code（Meta） | [快速上手](https://dev.meta.ai/docs/quickstart) |
+
+安装命令、要交给代理的那段话，以及几条提醒（只认官方域名；不要把密钥贴进对话；让代理不要提交或推送），都在 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md) 的第 12 节。

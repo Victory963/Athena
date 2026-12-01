@@ -147,7 +147,7 @@ The console is for people who want to read the ledger. All of its data is demo d
 └──────────────────────┴────────────────────────────────────────────────────────────┘
 ```
 
-The top bar always shows the fitness formula and its current value, attacker cost, business loss and its budget, physical risk and its budget, the tick count, and the kill switch button. While the kill switch is pressed, a red banner appears under the top bar.
+The top bar always shows the fitness formula and its current value, attacker cost, business loss and its budget, physical risk and its budget, the tick count, and the kill switch button. While the kill switch is pressed, a red banner appears under the top bar. The button that presses it is a plain form posted to a route that is never counted: it works before the page's script has loaded and however many other requests are coming in. The button that presses it is a plain form posted to a route that is never counted: it works before the page's script has loaded and however many other requests are coming in. The button that presses it is a plain form posted to a route that is never counted: it works before the page's script has loaded and however many other requests are coming in. The button that presses it is a plain form posted to a route that is never counted: it works before the page's script has loaded and however many other requests are coming in. The button that presses it is a plain form posted to a route that is never counted: it works before the page's script has loaded and however many other requests are coming in.
 
 | Page | Address | Contents and buttons |
 | --- | --- | --- |
@@ -155,6 +155,7 @@ The top bar always shows the fitness formula and its current value, attacker cos
 | Module page | `/modules/<slug>` | The module's scenario description; two lists, 「代理可以自动改」 (the agent may change this automatically) and 「必须停下来问人」 (must stop and ask a person); four buttons: 「跑一轮演化」 (run one round of evolution), 「回滚上一版」 (roll back to the previous version), 「人工批准」 (human approval), 「人工驳回」 (human rejection); the five-step pipeline (observe, infer, propose, evaluate, promote or gate); the demo domain state; the frozen holdout; this module's antibody versions; the module audit |
 | 审计账本 (audit ledger) | `/audit` | The last 200 audit entries; 「导出演示 JSON」 (export demo JSON) |
 | 安全审计 (security audit) | `/security-audit` | Read-only. The latest run's state, confirmed findings, leads that need validation, what each blocked unit is missing, and a few earlier runs. Audits are started from the chat or the terminal (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)) |
+| 基本功体检 (basics check) | `/basics` | Read-only. The ten items and grades of the latest check, the listening ports ranked by priority, and the ledger backups. Checks are started from the chat or the terminal (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
 | 概览 (overview) | `/overview` | A short explanation for reviewers, in Chinese and English |
 | 防守架构 (defense architecture) | `/architecture` | An architecture explanation; three buttons use demo telemetry to show how the three shapes 「节奏过稳」 (cadence too regular), 「工具调用突发」 (tool-call burst) and 「范围扩张」 (scope creep) are classified; they only classify and execute nothing |
 | SWOT | `/swot` | Strengths, weaknesses, opportunities, threats, with links to vendor pages |

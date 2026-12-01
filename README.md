@@ -63,6 +63,7 @@ Type what you see on your side. Athena maps it to a defender-side shape, picks o
 | 防御实测与改动 · Defensive evaluation and changes · 防御の実測と変更 | [中文](docs/DEFENSE-EVAL.zh.md) | [English](docs/DEFENSE-EVAL.en.md) | [日本語](docs/DEFENSE-EVAL.ja.md) |
 | ARTEX 对手画像 · ARTEX adversary profile · ARTEX 相手プロファイル | [中文](docs/ADVERSARY-ARTEX.zh.md) | [English](docs/ADVERSARY-ARTEX.en.md) | [日本語](docs/ADVERSARY-ARTEX.ja.md) |
 | 本仓库的安全审计（security-audit-skill）· Security audit of this repository · このリポジトリのセキュリティ監査 | [中文](docs/SECURITY-AUDIT.zh.md) | [English](docs/SECURITY-AUDIT.en.md) | [日本語](docs/SECURITY-AUDIT.ja.md) |
+| AI 攻击时代的基本功：调研与基本功体检 · The basics in the age of AI attacks: research and the basics check · AI 攻撃の時代の基本対策：調査と点検機能 | [中文](docs/AI-ERA-BASICS.zh.md) | [English](docs/AI-ERA-BASICS.en.md) | [日本語](docs/AI-ERA-BASICS.ja.md) |
 | 五席模型栈（2026-10-25）· Five-seat model stack · 五席モデルスタック | [中文](docs/MODEL-STACK.zh.md) | [English](docs/MODEL-STACK.en.md) | [日本語](docs/MODEL-STACK.ja.md) |
 | 产品论点和较早的架构说明 · Product thesis and earlier architecture · 製品の論点と以前のアーキテクチャ説明 | [中文](docs/ARCHITECTURE.zh.md) | [English](docs/ARCHITECTURE.en.md) | [日本語](docs/ARCHITECTURE.ja.md) |
 | 变更记录 2026-10-25 · Change log · 変更記録 | [中文](docs/UPDATE-2026-10-25.zh.md) | [English](docs/UPDATE-2026-10-25.en.md) | [日本語](docs/UPDATE-2026-10-25.ja.md) |

@@ -19,8 +19,8 @@ export type BreakerReading = {
 };
 
 export type BreakerDecision = {
-  kind: "user" | "task" | "start" | "logon";
-  slug: "moving-target" | "vendor-breaker" | "passkey-factory";
+  kind: "user" | "task" | "start" | "logon" | "canary";
+  slug: "moving-target" | "vendor-breaker" | "passkey-factory" | "ransom-shell";
   policy: PolicyClass;
   seen: string;
   fact: string;
@@ -226,12 +226,19 @@ export function publicSprayIp(sources: { ip: string; count: number }[], min = FA
   return hit?.ip ?? null;
 }
 
-export function decideBreaker(reading: BreakerReading): BreakerDecision | null {
-  const token = reading.users[0];
-  const user = token?.split("|")[0];
-  if (user) {
+/**
+ * Every finding in one reading, in the order they are acted on: each changed credential, each new
+ * task, each new start item, then a burst of failed sign-ins. A reading used to yield only the
+ * first of all, and then only the first of each kind, so a finding that stayed in view for hours
+ * kept the ones behind it from ever being reached.
+ */
+export function decideBreakers(reading: BreakerReading): BreakerDecision[] {
+  const found: BreakerDecision[] = [];
+  for (const token of reading.users) {
+    const user = token.split("|")[0];
+    if (!user) continue;
     const sshKey = user.startsWith("ssh-key:");
-    return {
+    found.push({
       kind: "user",
       slug: "moving-target",
       policy: "cadence_regular",
@@ -242,11 +249,10 @@ export function decideBreaker(reading: BreakerReading): BreakerDecision | null {
       subject: token,
       blockIp: null,
       signature: `user:${token}`,
-    };
+    });
   }
-  const task = reading.tasks[0];
-  if (task) {
-    return {
+  for (const task of reading.tasks) {
+    found.push({
       kind: "task",
       slug: "vendor-breaker",
       policy: "vendor_degraded",
@@ -255,11 +261,10 @@ export function decideBreaker(reading: BreakerReading): BreakerDecision | null {
       subject: task,
       blockIp: null,
       signature: `task:${task}`,
-    };
+    });
   }
-  const start = (reading.starts ?? [])[0];
-  if (start) {
-    return {
+  for (const start of reading.starts ?? []) {
+    found.push({
       kind: "start",
       slug: "vendor-breaker",
       policy: "vendor_degraded",
@@ -268,11 +273,11 @@ export function decideBreaker(reading: BreakerReading): BreakerDecision | null {
       subject: start,
       blockIp: null,
       signature: `start:${start}`,
-    };
+    });
   }
   if (reading.failed >= FAIL_MIN) {
     const blockIp = publicSprayIp(reading.sources);
-    return {
+    found.push({
       kind: "logon",
       slug: "passkey-factory",
       policy: "cadence_regular",
@@ -283,37 +288,96 @@ export function decideBreaker(reading: BreakerReading): BreakerDecision | null {
       subject: blockIp ?? "volume",
       blockIp,
       signature: `logon:${blockIp ?? "volume"}`,
-    };
+    });
   }
+  return found;
+}
+
+/** The first finding of a reading, or none. */
+export function decideBreaker(reading: BreakerReading): BreakerDecision | null {
+  return decideBreakers(reading)[0] ?? null;
+}
+
+/**
+ * The first finding that has not been announced yet, in the order given. A finding that was already
+ * announced does not hide the ones after it: a canary that stays tripped for hours must not keep a
+ * new account or a burst of failed sign-ins from being heard.
+ */
+export async function firstUnclaimed(decisions: BreakerDecision[], claim: (signature: string) => Promise<boolean> = claimBreaker): Promise<BreakerDecision | null> {
+  for (const decision of decisions) if (await claim(decision.signature)) return decision;
   return null;
 }
 
-export async function claimBreaker(signature: string, now = Date.now()): Promise<boolean> {
-  const quiet = signature.startsWith("logon:") ? 30 * 60 * 1000 : 12 * 60 * 60 * 1000;
-  const prev = seenAt.get(signature) ?? 0;
-  if (now - prev < quiet) return false;
-  const file = path.join(path.dirname(baselinePath()), "breaker-seen.json");
-  let rows: { sig: string; until: number }[] = [];
+/** How long an announced finding stays on record after its quiet period, so a waiting notice can still be checked against it. */
+const KEEP_ANNOUNCED_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The signatures of the findings announced in the last week. Read only. */
+export async function seenSignatures(now = Date.now()): Promise<string[]> {
+  return (await readSeen(path.join(path.dirname(baselinePath()), "breaker-seen.json"), now)).map((row) => row.sig);
+}
+
+/** How long a finding stays quiet once it was announced. A burst of sign-ins is short-lived; the rest are not. */
+const quietFor = (signature: string) => (signature.startsWith("logon:") || signature.startsWith("told:logon:") ? 30 * 60 * 1000 : 12 * 60 * 60 * 1000);
+
+type SeenRow = { sig: string; until: number };
+
+async function readSeen(file: string, now: number): Promise<SeenRow[]> {
   try {
     const json = JSON.parse(await readFile(file, "utf8")) as { rows?: { sig?: unknown; until?: unknown }[] };
-    rows = Array.isArray(json.rows)
-      ? json.rows.filter(
-          (row): row is { sig: string; until: number } =>
-            typeof row?.sig === "string" && row.sig.length < 180 && typeof row.until === "number" && row.until > now,
-        )
+    return Array.isArray(json.rows)
+      ? json.rows.filter((row): row is SeenRow => typeof row?.sig === "string" && row.sig.length < 180 && typeof row.until === "number" && row.until > now - KEEP_ANNOUNCED_MS)
       : [];
   } catch {
-    rows = [];
+    return [];
   }
-  if (rows.some((row) => row.sig === signature)) {
-    seenAt.set(signature, now);
+}
+
+/**
+ * Take a finding for announcing: true the first time, false while it is still quiet.
+ *
+ * What is kept in memory is the time the quiet period ends, as the file has it. Keeping the time of
+ * the last look instead made every restart begin the quiet period over again.
+ */
+export async function claimBreaker(signature: string, now = Date.now()): Promise<boolean> {
+  if (now < (seenAt.get(signature) ?? 0)) return false;
+  const file = path.join(path.dirname(baselinePath()), "breaker-seen.json");
+  let rows = await readSeen(file, now);
+  // Quiet means the period has not run out. A row past it is kept for a while only as a record of what was announced.
+  const quiet = rows.find((row) => row.sig === signature && row.until > now);
+  if (quiet) {
+    seenAt.set(signature, quiet.until);
     return false;
   }
-  rows.push({ sig: signature, until: now + quiet });
+  const until = now + quietFor(signature);
+  rows = rows.filter((row) => row.sig !== signature);
+  rows.push({ sig: signature, until });
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, JSON.stringify({ rows }), "utf8");
-  seenAt.set(signature, now);
+  seenAt.set(signature, until);
   return true;
+}
+
+/**
+ * Whether a finding is in its quiet period: it was taken, acted on and said. Read only, nothing is
+ * claimed. The reading made under the kill switch asks this, so that what was already handled before
+ * the switch was pressed is not said a second time as if it were still waiting.
+ */
+export async function isQuiet(signature: string, now = Date.now()): Promise<boolean> {
+  if (now < (seenAt.get(signature) ?? 0)) return true;
+  const rows = await readSeen(path.join(path.dirname(baselinePath()), "breaker-seen.json"), now);
+  return rows.some((row) => row.sig === signature && row.until > now);
+}
+
+/**
+ * Give a claim back: the finding was taken but then not acted on (the kill switch was pressed in
+ * between). It stays unannounced, so the reading after the release takes it again.
+ */
+export async function unclaimBreaker(signature: string, now = Date.now()): Promise<void> {
+  seenAt.delete(signature);
+  const file = path.join(path.dirname(baselinePath()), "breaker-seen.json");
+  const rows = await readSeen(file, now);
+  if (!rows.some((row) => row.sig === signature)) return;
+  await writeFile(file, JSON.stringify({ rows: rows.filter((row) => row.sig !== signature) }), "utf8").catch(() => undefined);
 }
 
 export function holdOutbound(ms: number) {
@@ -329,6 +393,11 @@ function stateRoot() {
   if (process.env.LOCALAPPDATA) return process.env.LOCALAPPDATA;
   if (process.platform === "win32") return os.tmpdir();
   return process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state");
+}
+
+/** Athena's own state folder (baseline, breaker records, canary manifest, watch heartbeat). */
+export function stateDir() {
+  return path.join(stateRoot(), "athena");
 }
 
 // ── Linux reading: read-only, unprivileged, counts and names only ──

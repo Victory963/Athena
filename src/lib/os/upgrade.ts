@@ -122,9 +122,12 @@ export function upgradeSpeech(killSwitch: boolean): string {
  * no longer cuts anything or claims a tool burst that nobody reported.
  */
 export function readOpponentMove(text: string): { policy: PolicyClass; slug: string; seen: string } | null {
-  if (isQuestionOnly(text)) return null;
-  const artex = readArtexMove(text);
-  if (artex) return artex;
+  if (!isQuestionOnly(text)) {
+    const artex = readArtexMove(text);
+    if (artex) return artex;
+  }
+  // matchSymptom applies the same question gate itself, except for a rule that demands a change stated
+  // as a fact ("诱饵文件内容变了，帮我看看怎么回事" reports first and asks second).
   const found = matchSymptom(text);
   // A match that reads like the owner's own planned work is put to them as a
   // question by the route; it is not a move until they confirm it.

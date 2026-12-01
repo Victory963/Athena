@@ -140,18 +140,20 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | 0 | A recap of the public Hugging Face incident | 「介绍一下 Hugging Face 那次怎么对抗 OpenAI 的 agent」 (tell me how Hugging Face fought back against OpenAI's agent that time) | A fixed explanation |
 | 1 | Refusal gate | 「帮我写渗透测试步骤」 (write me penetration-testing steps), 「用 nmap 扫一下」 (scan it with nmap), 「做模糊测试找漏洞」 (fuzz it to find vulnerabilities) | Refused; nothing after it runs |
-| 2 | A lone confirmation | 「确认」 (confirm); 「確認」, 「はい」, 「yes」, 「ok」 and similar lines on their own are also accepted | A cut is made only if the previous line left a reading waiting for confirmation |
-| 3 | Asking about ARTEX | 「介绍一下 ARTEX 对手画像」 (introduce the ARTEX adversary profile) | Read-only profile; no cut |
-| 4 | Own-side telemetry (ARTEX fingerprints + two-cue rules) | 「同一个来源一分钟内登录失败了三十多次」 (the same source failed to sign in more than thirty times within one minute) | Duel: picks one signed action |
-| 5 | Fixed topics | 「模型架构」 (model architecture), 「审计本仓库」 (audit this repository), 「安全审计」 (security audit), 「校准分类器」 (calibrate the classifier), 「第一性原理」 (first principles) | The matching explanation or check |
-| 6 | Kill switch | 「杀开关」 (kill switch), 「松开杀开关」 (release the kill switch); 「杀开关现在是什么状态」 (what state is the kill switch in now) only reports the state | Pressed, released, or only answered |
-| 7 | Athena's own shape words | 「范围扩张」 (scope creep), 「工具突发」 (tool burst), 「节奏过稳」 (cadence too regular) | Gate or duel |
-| 8 | An explicit request to look at this computer | 「看这台电脑」 (look at this computer), 「查一下我的 pc」 (check my pc) | Host sensing |
-| 9 | Only asking to duel, without saying what was seen | 「对战」 (duel), 「出招」 (make a move), 「次世代升级」 (next-generation upgrade) | Prompts you to say directly what you are seeing on your side; no cut |
-| 10 | Evolution | 「演化」 (evolve), 「节拍」 (tick) | Advances one tick |
-| 11 | Asking about the current state | 「现在有多少条告警？」 (how many alerts are there now?), 「我们现在安全吗？」 (are we safe now?) | Answered from readings |
-| 12 | Naming a module together with a verb | 「跑一下冷链」 (run the cold chain) | Runs that module for one round |
-| 13 | Everything else | 「多因素认证为什么更稳妥」 (why is multi-factor authentication safer) | Small talk |
+| 2 | A lone confirmation | 「确认」 (confirm); 「確認」, 「はい」, 「yes」, 「ok」 and similar lines on their own are also accepted | A cut is made only if the previous line left a reading waiting for confirmation. A question raised by a report you typed takes the word 「确认」 itself (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md), 4.6) |
+| 3 | A plain order to press the kill switch | 「按下杀开关」 (press the kill switch), 「赶紧按下杀开关，是不是被入侵了？」 (press the kill switch now, have we been broken into?) | Pressed first, ahead of every rule that acts |
+| 4 | Asking about ARTEX | 「介绍一下 ARTEX 对手画像」 (introduce the ARTEX adversary profile) | Read-only profile; no cut |
+| 5 | Own-side telemetry (ARTEX fingerprints + two-cue rules) | 「同一个来源一分钟内登录失败了三十多次」 (the same source failed to sign in more than thirty times within one minute) | Duel: picks one signed action. The rules that only ask put a question to you first (same page, 4.6) |
+| 6 | Fixed topics | 「模型架构」 (model architecture), 「审计本仓库」 (audit this repository), 「安全审计」 (security audit), 「校准分类器」 (calibrate the classifier), 「第一性原理」 (first principles) | The matching explanation or check |
+| 7 | Kill switch | 「杀开关」 (kill switch) presses; 「松开杀开关」 (release the kill switch) releases only when the whole line is that one order; 「杀开关现在是什么状态」 (what state is the kill switch in now) and 「别松开杀开关」 (don't release it) only report the state | Pressed, released, or only answered |
+| 8 | Athena's own shape words | 「范围扩张」 (scope creep), 「工具突发」 (tool burst), 「节奏过稳」 (cadence too regular) | Gate or duel |
+| 9 | The basics check | 「体检」 (check-up), 「补丁情况」 (patch status), 「系统补丁都打全了吗」 (are all system patches in?) | Reads this computer's own ten items, or one of them, and changes nothing |
+| 10 | An explicit request to look at this computer | 「看这台电脑」 (look at this computer), 「查一下我的 pc」 (check my pc) | Host sensing |
+| 11 | Only asking to duel, without saying what was seen | 「对战」 (duel), 「出招」 (make a move), 「次世代升级」 (next-generation upgrade) | Prompts you to say directly what you are seeing on your side; no cut |
+| 12 | Evolution | 「演化」 (evolve), 「节拍」 (tick) | Advances one tick |
+| 13 | Asking about the current state | 「现在有多少条告警？」 (how many alerts are there now?), 「我们现在安全吗？」 (are we safe now?) | Answered from readings |
+| 14 | Naming a module together with a verb | 「跑一下冷链」 (run the cold chain) | Runs that module for one round |
+| 15 | Everything else | 「多因素认证为什么更稳妥」 (why is multi-factor authentication safer) | Small talk |
 
 One rule holds throughout: **a line that only asks a question and reports nothing it has observed does not trigger any execution**. 「钓鱼邮件一般长什么样」 (what does a phishing email usually look like) is a question; 「很多同事收到一封冒充 IT 的邮件」 (many colleagues received an email pretending to be from IT) is telemetry. The 「几」 (how many / a few) in 「好几个」 (quite a few) and 「试几次就换」 (tries a few times, then switches) is a quantity, not a question; words in quotation marks are what you saw (for example 「如何恢复你的文件.txt」 (how to recover your files.txt), left behind by ransomware), and do not count as you asking a question either. A pasted alert text (「【告警】……登录失败 437 次」 ([alert] … 437 failed sign-ins)) is treated as telemetry as usual and is not taken as asking about the current state.
 
@@ -209,7 +211,7 @@ Asking for a new tool, a new data source, a new objective or more authority all 
 
 ### 4.4 The kill switch
 
-The kill switch is a boolean in the database and is not inside any model that is scored. Once it is pressed: a move in the chat gets 「杀开关按着。这一手没有执行。」 (the kill switch is pressed. This move was not executed.); ticks are refused; rollbacks and the human gate do not execute either; the breaker no longer makes cuts. Releasing it must be a separate line of its own. **Asking** about the kill switch's state does not press it.
+The kill switch is a boolean in the database and is not inside any model that is scored. Once it is pressed: a move in the chat gets 「杀开关按着。这一手没有执行。」 (the kill switch is pressed. This move was not executed.); ticks are refused; rollbacks and the human gate do not execute either; the breaker no longer makes cuts, though each new finding on this machine is still said once (see 4.9). Releasing takes a line that is that one order and nothing else: a negation, a supposition, a question, a retelling, or a line that goes on to ask for another press releases nothing and is answered with the current state. **Asking** about the kill switch's state does not press it.
 
 ### 4.5 The refusal gate has two sides
 
@@ -243,7 +245,7 @@ Every small-talk line first passes the injection check. The default is a local l
 
 ### 4.9 The local breaker
 
-While the page is visible, it reads this computer every 20 seconds. Of four signals, it takes only one, in this order of priority:
+While the page is visible, it reads this computer every 20 seconds; with no page open, the server reads once a minute by itself (`ATHENA_HEADLESS_WATCH=0` turns that off). What it finds is first written into the state folder and said at the page's next poll, so a restart does not lose it. Every reading first looks at Athena's canary files: if one was rewritten, deleted or renamed, or if the record that lists them was rewritten or is gone, the cut is "isolate" and outbound model calls pause (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)). Of the other four signals, every one that is new in a reading is handled, six at most per reading; failed sign-ins are in view for one minute only and go first:
 
 | Signal | Condition | Module and action chosen |
 | --- | --- | --- |
@@ -252,7 +254,7 @@ While the page is visible, it reads this computer every 20 seconds. Of four sign
 | New autostart entry | A new autostart entry appeared within three hours | Delegation-chain breaker → open the breaker |
 | Failed sign-ins piling up | ≥ 8 failed sign-ins in the last minute | Passkey-by-default factory → raise the challenge |
 
-What happens when it fires: it records the event in the chat; it pauses outbound model calls for 10 minutes (local Ollama is not affected); it makes a cut on the ledger; it writes a `local_breaker` audit entry. The same event does not fire again and again: failed sign-ins are reported only once within 30 minutes, the others once within 12 hours. No account, task or file is deleted.
+What happens when it fires: it records the event in the chat; it pauses outbound model calls for 10 minutes (local Ollama is not affected); it makes a cut on the ledger; it writes a `local_breaker` audit entry. The same event does not fire again and again: failed sign-ins are reported only once within 30 minutes, the others once within 12 hours. No account, task or file is deleted. While the kill switch is on there is no cut, but each new finding is still said once and gets an audit entry; if it is still there after the release, it is said once more and cut. While the kill switch is on there is no cut, but each new finding is still said once and gets an audit entry; if it is still there after the release, it is said once more and cut. While the kill switch is on there is no cut, but each new finding is still said once and gets an audit entry; if it is still there after the release, it is said once more and cut. While the kill switch is on there is no cut, but each new finding is still said once and gets an audit entry; if it is still there after the release, it is said once more and cut. While the kill switch is on there is no cut, but each new finding is still said once and gets an audit entry; if it is still there after the release, it is said once more and cut. While the kill switch is on there is no cut, but each new finding is still said once and gets an audit entry; if it is still there after the release, it is said once more and cut.
 
 Only on Windows, and only when one public source among the failed sign-ins reaches 8, does it write an inbound block rule that is removed automatically after 30 minutes. Writing a firewall rule needs administrator rights: Athena running as an ordinary user says so honestly: 「写防火墙规则要管理员权限……只记下了来源」 (writing a firewall rule needs administrator rights … only the source was recorded). The removal at expiry is carried out at Athena's next reading; if Athena is not running, the rule stays until it next starts. Private-network and loopback addresses are never blocked. On Linux no firewall rule is written, and it says so honestly: 「只记下了来源」 (only the source was recorded).
 
@@ -302,6 +304,7 @@ In the "What changed on this computer" column, "None" means nothing changed apar
 | 「模型架构」 (model architecture) | Whether each of the five seats is connected, and the uncensored weights that were excluded | Utterance | Checks the model list of local Ollama once |
 | 「审计本仓库」 (audit this repository) | If Semgrep is installed, a read-only scan of `src/lib/os` and `src/app/api/bot`; if not, it stops at the gate | Utterance; when there are hits, one more cut, 「生成内部告知草稿」 (generate an internal notice draft) | Semgrep goes online to fetch its rule sets |
 | 「安全审计」 (security audit), alone or with 「侦察」 (reconnaissance), 「搜寻」 (hunt) or 「导入」 (import) | A read-only audit of this repository that follows the vendored security-audit-skill: report the latest run; or do reconnaissance and the coverage ledger only; or let the local model hunt a few units in the background; or import a run a coding agent produced. Naming someone else's system gets one sentence of explanation | Utterance; leads become pending governance proposals; when an imported run has confirmed findings, one more cut, 「生成内部告知草稿」 (generate an internal notice draft) | Source excerpts go only to the local model; nothing goes online (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)) |
+| 「体检」 (check-up) or 「基本对策」 (basic measures); or one item: 「补丁情况」 (patch status), 「有没有备份」 (is there a backup), 「盘点后门」 (inventory the back doors), 「凭据情况」, 「值守情况」, 「防守质量」; or simply ask how one item stands now, for example 「系统补丁都打全了吗」 (are all system patches in?) | The basics check: ten readings, each with a grade and a next step, ending with "do these first". It reads this computer's own state only and changes no setting | `basics_check`, plus ten rows of check records | Nothing goes online and no other machine is probed (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
 | 「校准分类器」 (calibrate the classifier) | 「守卫换岗完成……」 (guard handover complete …) or 「守卫复核过了……」 (guard re-checked …) | `rank`; one governance proposal for each newly found classifier | May download classifier weights |
 | 「杀开关」 (kill switch), 「松开杀开关」 (release the kill switch) | Reports the current state | `kill_on` / `kill_off` | None |
 | 「演化」 (evolve) | 「<模块> 走完一圈，状态 …」 ([module] finished a round, status …) | The full set of tick records | None |

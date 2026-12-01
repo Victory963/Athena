@@ -57,6 +57,7 @@ During the ten minutes in which the breaker holds outbound model calls, steps 2,
 | Proposing a reading for a statement the rules did not recognise | **Local Ollama seats only** (`askLocalSeat`) | It can only choose from eleven fixed categories; its evidence must be words from your own line; you still have to answer 「确认」 (confirm) |
 | Injection check | A local text classifier, not a generative model | It only outputs "normal" or "injection" |
 | Security-audit hunting and verification | **Local Ollama seats only** (`/api/chat` directly, JSON only) | It can cite only files and lines from the source excerpts it was shown, and every quote must match the source; its conclusions can only be needs_validation or rejected, and leads become governance proposals for a person to decide (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)) |
+| The basics check, request limits, canary files, ledger backup | **No model** | Deterministic code throughout; it works the same offline and with no model (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
 
 A model never decides a cut. When no model is available, defensive decisions go on as usual (see section 3).
 
@@ -166,6 +167,10 @@ Everything is read-only, except for that one firewall rule on Windows.
 | Linux | Autostart entries, authorized public keys | File names and change times in three directories; the modification time of `~/.ssh/authorized_keys` |
 | Linux | Process count, listening ports, memory, root partition | `/proc`, `ss -ltnH`, `/proc/meminfo`, `df -Pk /` |
 | Both | Whether Semgrep or CodeQL is installed | `semgrep --version`, `codeql --version` |
+| Both (only when you say 「体检」, ask about the ports item, or run `npm run basics`) | Listening ports and the name of each owning process | Linux: `ss -ltnp`, `ss -lunp`; Windows: `Get-NetTCPConnection`, `Get-NetUDPEndpoint`, `Get-Process`. Process names only, never command lines |
+| Both (same) | Patch state | Debian/Ubuntu: `apt list --upgradable` (reads the local cache, no network), `/var/log/dpkg.log`; Windows: `Get-HotFix`, the update agent's local cache, one registry key |
+| Both (same) | Remote-login settings | The SSH `sshd_config`; one registry value of Windows Remote Desktop |
+| Both (every watch reading) | Athena's own canary files | Reads each file, computes its sha256 and compares it with the one recorded at planting |
 
 The original log text is discarded as soon as it has been matched; only counts, source addresses and account names are kept. For each crontab command, only the program name and a fingerprint are kept; the command line itself is neither kept nor shown.
 
@@ -236,6 +241,8 @@ Athena itself has no analytics or reporting code. When `npm run dev` or the desk
 | `.cache/hf/` | Classifier weights | Just delete it; the next calibration downloads them again |
 | `.cache/glm-5.2/` | One configuration file from the GLM-5.2 repository and a short note; also the weights, if you ran `npm run glm:install` by hand | Just delete it |
 | `.cache/security-audit/<repository name>/run-N/` | The coverage ledger, structured records and reports of each security-audit run | Delete it; the console's 「安全审计」 (security audit) page then shows nothing |
+| Five additions to the state folder | `canary.json` and `canary/` (the canary files and their record), `watch-beats.json` (watch readings per hour), `patch-pending.json` (since when each update has waited), `unseen-notices.json` (what the watch found and no page has shown yet; kind, time and name only) | Delete the watch counts, the waiting start and the waiting findings; the next reading rebuilds them. To start the canary files over, run `npm run basics -- canary reset`: deleting only the record and leaving the canary files is taken as a trip |
+| The folder `ATHENA_BACKUP_DIR` points to | Snapshots of the ledger with their manifests. Without a passphrase they are not encrypted and contain what you said to Athena | Yours to manage; Athena removes only its own oldest snapshots |
 | State directory: `%LOCALAPPDATA%\athena\` on Windows, `~/.local/state/athena/` on Linux | `breaker-baseline.json` (the baseline of scheduled task names), `breaker-seen.json` (events already reported), `breaker.json` (firewall rules written and their expiry times) | Just delete them; the next reading builds a new baseline |
 | Local storage of the browser or the desktop shell, key `athena-bots-v1` | The conversations in the left column and the latest 80 messages of each conversation | Delete the conversations in the interface, or clear the browser's site data |
 | `.env` | The database path and the keys you entered | Manage it yourself; do not commit it |
@@ -243,7 +250,7 @@ Athena itself has no analytics or reporting code. When `npm run dev` or the desk
 ## 6. Things that are never read
 
 - The clipboard and the keyboard.
-- File contents. There are only two exceptions, and from them only counts and names are taken: matched lines in the authentication log, and the commands in crontab. Separately, when you ask for a security audit, Athena reads this repository's own source, read-only, and sends excerpts only to the local model; it reads no other folder.
+- File contents. There are only two exceptions, and from them only counts and names are taken: matched lines in the authentication log, and the commands in crontab. The basics check also reads the names of the keys in `.env` and the file's mode, looks for key-shaped strings in the build output and the source, and reads the SSH configuration file; key values are compared in memory only and never stored or shown. Separately, when you ask for a security audit, Athena reads this repository's own source, read-only, and sends excerpts only to the local model; it reads no other folder.
 - Process command-line arguments. Only process names are read.
 - Screen and camera images do not leave the page: inside the page they are shrunk to a 96×54 thumbnail, and only brightness, the share of red and the amount of change are computed. For the microphone, only the volume is computed; nothing is transcribed.
 - Other machines on the local network. Athena does not scan anything.

@@ -1,3 +1,4 @@
+import path from "path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureSeeded } from "@/lib/seed";
@@ -37,19 +38,27 @@ import { readPin } from "@/lib/os/guard-roster";
 import { glmStatus } from "@/lib/os/glm-resident";
 import { askDefender, askLocalSeatDetailed, isOffenseTool, isUncensored, speakStack, stackBoard } from "@/lib/os/model-stack";
 import { auditOwnerRepo, auditSpeech } from "@/lib/os/owner-audit";
+import { runBasics, speakBasics } from "@/lib/os/basics";
+import { canaryDecision, canaryFolders, checkCanaries, plantCanaries, showFolder, tripFolders, tripKey, type CanaryReading, type Trip } from "@/lib/os/basics/canary";
+import { noteBeat } from "@/lib/os/basics/coverage";
+import { dropNotices, findingSig, noticeTime, overflowId, peekNotices, queueNotice, speakNotice, speakOverflow, takeNotices, type Finding, type Notice } from "@/lib/os/basics/notices";
 import { AUDIT_SCOPE_NOTE, applyRun, auditJob, beginAudit, closeStale, importAgentRun, latestImported, latestRun, speakAuditStarted, speakAuditStatus } from "@/lib/os/security-audit";
 import { groundReply, vetReply } from "@/lib/os/prompt-rules";
 import { FAMILY_MOVE, TRIAGE_SYSTEM, matchSymptom, readSuggestion, worthAsking, type Move } from "@/lib/os/triage";
 import {
   blockPublicSource,
   claimBreaker,
-  decideBreaker,
+  decideBreakers,
   expireBreakerRules,
   holdOutbound,
+  isQuiet,
   noteBaseline,
   outboundHeld,
   readLocalBreaker,
   rememberBreaker,
+  stateDir,
+  unclaimBreaker,
+  type BreakerDecision,
 } from "@/lib/os/local-breaker";
 import { readOpponentMove, reviewCall } from "@/lib/os/upgrade";
 import { ACTUATOR_LABEL, fitnessOf, planMtd, type PolicyClass } from "@/lib/os/constitution";
@@ -61,11 +70,61 @@ export const dynamic = "force-dynamic";
  * a routine-sounding line, or any reading proposed by a model, can become a
  * cut. It lapses after three minutes or as soon as the owner says anything else.
  */
-let pendingMove: { move: Move; at: number } | null = null;
+/**
+ * `typed` marks a question put to the owner about a report they typed (a rule that only ever asks).
+ * Such a question is answered by the word it asks for, 「确认」. A passing 「好的」 or "ok" is what
+ * people say to anything, and it must not start a cut.
+ */
+let pendingMove: { move: Move; at: number; typed?: boolean } | null = null;
 const PENDING_TTL_MS = 3 * 60 * 1000;
+const SAYS_CONFIRM = /^(确认|确定|確認(します)?|確定|按这个(处理|来)|就这么办|落刀|confirm)[!！。.\s]*$/i;
+/** A typed line is a few sentences. Anything longer is cut before it is read: every rule below reads the whole line. */
+const MESSAGE_MAX = 8000;
 
 /** The last breaker reading, kept so a status answer and a seat's prompt carry real numbers. */
 let lastWatch: WatchReading | null = null;
+
+/**
+ * What the server's own watch found. The server polls itself once a minute
+ * (scripts/serve.cjs); if that poll cuts, there is nobody to show the sentence
+ * to, so the finding waits for a poll that comes from a page. It waits as a
+ * fact in a file in the state folder (basics/notices.ts), so a restart does not
+ * lose it, and it stays there until the page says it has shown it.
+ *
+ * `fullSentences` keeps the complete wording for as long as this process lives:
+ * the fact file leaves out most of it on purpose. `unseenNotices` is only the
+ * fallback for when that file cannot be written.
+ */
+let unseenNotices: string[] = [];
+const fullSentences = new Map<string, string>();
+
+/** How many findings one reading acts on. Each is a cut on the ledger; what is left over is still there for the next reading. */
+const FINDINGS_PER_READING = 6;
+
+/**
+ * Look at the canary files; plant them on the first reading. A failure here never stops the watch.
+ * `folders` is the list from the settings: only canaries in those folders are looked at or named.
+ */
+async function watchCanaries(folders: string[]): Promise<CanaryReading | null> {
+  const file = path.join(stateDir(), "canary.json");
+  try {
+    let reading = await checkCanaries(file, folders);
+    // Plant only when nothing was ever planted. A record that is damaged or gone is a trip, and planting would bury it.
+    if (reading.armed === 0 && reading.stale === 0 && (reading.record === "ok" || reading.record === "absent")) {
+      await plantCanaries(file, folders);
+      reading = await checkCanaries(file, folders);
+    }
+    return reading;
+  } catch {
+    return null;
+  }
+}
+
+/** The canary part of a watch reading: how many were looked at, how many were found touched, how many could not be reached. */
+function canaryNumbers(canary: CanaryReading | null) {
+  if (!canary || canary.armed + canary.tripped.length === 0) return {};
+  return { canaries: canary.armed - canary.away, canaryTripped: canary.tripped.length, canaryAway: canary.away };
+}
 
 function outcomeLabel(move: Move) {
   if (move.policy === "scope_creep") return "停在人工闸门";
@@ -75,6 +134,8 @@ function outcomeLabel(move: Move) {
 async function readWatch(): Promise<WatchReading> {
   const raw = await readLocalBreaker();
   const reading = await noteBaseline(raw);
+  // The canary files are only looked at here. Planting is left to the watch poll.
+  const canary = await checkCanaries(path.join(stateDir(), "canary.json"), canaryFolders(stateDir(), process.env.ATHENA_CANARY_DIRS)).catch(() => null);
   lastWatch = {
     log: raw.log,
     failed: raw.failed,
@@ -84,6 +145,7 @@ async function readWatch(): Promise<WatchReading> {
     tasksOk: raw.tasksOk,
     startsOk: raw.startsOk,
     usersOk: raw.usersOk,
+    ...canaryNumbers(canary),
   };
   return lastWatch;
 }
@@ -306,6 +368,226 @@ async function groundedStatus(): Promise<DotSpeech> {
   });
 }
 
+/**
+ * One watch reading: the local breaker, the canary files and the coverage mark.
+ * The page asks every 20 seconds and the server asks itself every minute, so
+ * readings are run one after another. Two at once could both plant canary
+ * files, or both claim the same finding.
+ */
+let watchChain: Promise<unknown> = Promise.resolve();
+
+function watchOnce(headless: boolean, ack: string[] | null): Promise<NextResponse> {
+  const next = watchChain.catch(() => undefined).then(() => readWatchNow(headless, ack));
+  watchChain = next;
+  return next;
+}
+
+/** What one finding leaves behind: the sentence for the owner and the facts that are kept until a page has shown it. */
+type Told = { text: string; finding: Finding };
+
+async function readWatchNow(headless: boolean, ack: string[] | null): Promise<NextResponse> {
+  const [raw, before] = await Promise.all([readLocalBreaker(), snapshot()]);
+  const reading = await noteBaseline(raw);
+  await expireBreakerRules();
+  await noteBeat(path.join(stateDir(), "watch-beats.json")).catch(() => undefined);
+  const folders = canaryFolders(stateDir(), process.env.ATHENA_CANARY_DIRS);
+  const own = folders[0];
+  const canary = await watchCanaries(folders);
+  const trips = canary?.tripped ?? [];
+  // The burst of failed sign-ins is only in view for a minute, so it goes ahead of what stays in view
+  // (an account, a task, a start item): taken one per reading, it used to be gone before its turn came.
+  const decided = decideBreakers(reading);
+  const others = [...decided.filter((item) => item.kind === "logon"), ...decided.filter((item) => item.kind !== "logon")];
+  // The readings above can take seconds. The kill switch is looked at again before anything is done,
+  // so a press made in the meantime is honoured.
+  const state = trips.length || others.length ? await snapshot() : before;
+  const told: Told[] = [];
+  const factsOf = (decision: BreakerDecision, tripped: Trip[] | null, cut: boolean): Finding => {
+    const where = tripped ? tripFolders(tripped, own).join("、") : "";
+    return {
+      kind: decision.kind,
+      cut,
+      sig: findingSig(decision.signature),
+      ...(where ? { where } : {}),
+      ...(decision.kind !== "canary" ? { subject: decision.subject } : {}),
+    };
+  };
+  // Every finding leaves a row in the audit ledger, cut or not. The row carries the finding's short
+  // hash: a name read back from the notice file later is spoken only if the ledger knows that hash.
+  const record = (decision: BreakerDecision, note: string) =>
+    prisma.auditEvent.create({
+      data: { actor: "athena-dot", moduleSlug: decision.slug, action: "local_breaker", detail: `${decision.kind} ${note} sig=${findingSig(decision.signature)}`.slice(0, 240) },
+    });
+
+  if (state.killSwitch) {
+    // The kill switch stops Athena from acting, not from telling. Each finding is said once, with no
+    // cut, and stays unclaimed for after the release. "Said once" is kept on disk, under a mark of
+    // its own, so a restart does not say it again. What was cut and said before the switch was
+    // pressed is still in its quiet period and is left alone: saying it again here would promise a
+    // cut after the release that has already been made.
+    const fresh: Trip[] = [];
+    for (const trip of trips) if (!(await isQuiet(tripKey(trip))) && (await claimBreaker(`told:${tripKey(trip)}`))) fresh.push(trip);
+    const pending: { decision: BreakerDecision; tripped: Trip[] | null }[] = [];
+    const first = fresh.length ? canaryDecision(canary, fresh, own) : null;
+    if (first) pending.push({ decision: first, tripped: fresh });
+    for (const decision of others) {
+      if (pending.length >= FINDINGS_PER_READING) break;
+      if (!(await isQuiet(decision.signature)) && (await claimBreaker(`told:${decision.signature}`))) pending.push({ decision, tripped: null });
+    }
+    for (const { decision, tripped } of pending) {
+      const later = tripped ? "松开杀开关以后，这些文件还是这样的话，我会再说一次并落刀。" : "松开杀开关以后它还在的话，我会再说一次并落刀。";
+      told.push({ text: `${decision.fact}杀开关按着，所以这次没有落刀。${later}`, finding: factsOf(decision, tripped, false) });
+      await record(decision, "told-only kill-switch").catch(() => undefined);
+    }
+  } else {
+    // A tripped canary is claimed file by file. When another folder is hit later, that folder is what
+    // is announced; when a tripped folder goes out of reach, nothing is announced a second time.
+    const queue: { decision: BreakerDecision; tripped: Trip[] | null; claims: string[] }[] = [];
+    const fresh: Trip[] = [];
+    for (const trip of trips) if (await claimBreaker(tripKey(trip))) fresh.push(trip);
+    const first = fresh.length ? canaryDecision(canary, fresh, own) : null;
+    if (first) queue.push({ decision: first, tripped: fresh, claims: fresh.map(tripKey) });
+    for (const decision of others) {
+      if (queue.length >= FINDINGS_PER_READING) break;
+      if (await claimBreaker(decision.signature)) queue.push({ decision, tripped: null, claims: [decision.signature] });
+    }
+    for (const { decision, tripped, claims } of queue) {
+      const release = async () => {
+        for (const claim of claims) await unclaimBreaker(claim).catch(() => undefined);
+      };
+      // Pressed while the claims were being made: nothing is done, and the claim is given back so the
+      // finding is taken again after the release.
+      if ((await snapshot()).killSwitch) {
+        await release();
+        continue;
+      }
+      const block = decision.blockIp ? await blockPublicSource(decision.blockIp) : "skipped";
+      const blocked = block === "blocked";
+      // The other breaker findings can change this computer (a firewall rule). A canary trip changes
+      // nothing here, so its cut carries the usual note that it is a line on the demo ledger.
+      const speech = await engage({ policy: decision.policy, slug: decision.slug, seen: decision.seen }, { releaseBudget: false, ledgerNote: decision.kind === "canary" });
+      if (speech.mood === "kill") {
+        await release();
+        continue;
+      }
+      await rememberBreaker(decision);
+      holdOutbound(10 * 60 * 1000);
+      const net = decision.blockIp
+        ? blocked
+          ? "已挡住该来源的入站，三十分钟后、我下一次读数时撤掉。"
+          : block === "not-admin"
+            ? "入站规则没有写成：写防火墙规则要管理员权限，Athena 现在不是以管理员身份运行的。只记下了来源。"
+            : process.platform === "win32"
+              ? "入站规则没有写成。只记下了来源。"
+              : "这台系统上我不写防火墙规则，只记下了来源。"
+        : "";
+      // The task, start-item and credential facts already say nothing was deleted; say it once.
+      const kept = decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
+      told.push({
+        text: `${decision.fact}${net}对外模型调用先停。${speech.text}${kept}`,
+        finding: {
+          // engage() answers "gated" when it made no cut.
+          ...factsOf(decision, tripped, speech.mood !== "gated"),
+          ...(decision.blockIp
+            ? { block: blocked ? ("blocked" as const) : block === "not-admin" ? ("not-admin" as const) : process.platform === "win32" ? ("failed" as const) : ("skipped" as const) }
+            : {}),
+        },
+      });
+      await record(decision, `failed=${reading.failed} block=${block}`).catch(() => undefined);
+    }
+  }
+  const board = await stackBoard();
+  lastWatch = {
+    log: raw.log,
+    failed: raw.failed,
+    tasks: reading.tasks.length,
+    starts: reading.starts.length,
+    users: reading.users.length,
+    tasksOk: raw.tasksOk,
+    startsOk: raw.startsOk,
+    usersOk: raw.usersOk,
+    ...canaryNumbers(canary),
+  };
+  const noticeFile = path.join(stateDir(), "unseen-notices.json");
+  let notices: { id: string; text: string }[] = [];
+  // What the page says it has shown is done with, and that comes first: a finding made by this very
+  // reading must not be folded into one that is about to be removed, nor counted against it.
+  if (!headless && ack?.length) {
+    await dropNotices(noticeFile, ack).catch(() => undefined);
+    for (const id of ack) fullSentences.delete(id);
+  }
+  // Every finding is written down before it is said, whoever made the reading. A reply can fail to
+  // reach a person (no page, a hidden tab, a request that timed out), and the finding has already
+  // been claimed by then. The page gets it from the file and names it when it has shown it. Only a
+  // caller that cannot name what it has shown (no `ack`) is given its findings directly.
+  const justNow = new Set<string>();
+  const direct: string[] = [];
+  let saidUnkept = 0;
+  for (const item of told) {
+    if (!headless && !ack) {
+      direct.push(item.text);
+      continue;
+    }
+    const kept = await queueNotice(noticeFile, item.finding).catch(() => undefined);
+    if (kept) {
+      fullSentences.set(kept.id, item.text);
+      if (!headless) justNow.add(kept.id);
+    } else if (kept === null) {
+      // Too many were waiting and this one was let go. It is in the count of those. A page that asked
+      // is also told it here and now; that count is one too high in this reply only, see below.
+      if (!headless) {
+        direct.push(item.text);
+        saidUnkept += 1;
+      }
+    } else if (headless) {
+      unseenNotices = [...unseenNotices, item.text].slice(-5);
+    } else {
+      direct.push(item.text);
+    }
+  }
+  for (const id of [...fullSentences.keys()].slice(0, -20)) fullSentences.delete(id);
+  let text: string | null = direct.join("\n") || null;
+  if (!headless) {
+    const waiting = await (ack ? peekNotices(noticeFile) : takeNotices(noticeFile)).catch(() => ({ items: [] as Notice[], dropped: 0, total: 0, epoch: "0000" }));
+    // A name read back from the file is spoken only if something outside the state folder vouches for
+    // it: the folders the settings list, and the findings the audit ledger recorded.
+    const known = waiting.items.length ? { folders: folders.slice(1).map(showFolder), sigs: await recordedFindings() } : {};
+    const spoken = waiting.items.map((item) => {
+      const full = fullSentences.get(item.id);
+      // What this very reading found is said as it is; what waited is said with the time it was found.
+      return { id: item.id, text: !full ? speakNotice(item, known) : justNow.has(item.id) ? full : `（${noticeTime(item)} 发现的）${full}` };
+    });
+    // What was said in this very reply is not "an earlier one that was not kept" yet. It stays in the
+    // count, so if this reply never reaches a page the next one still says that something is missing.
+    const unkept = waiting.dropped - saidUnkept;
+    if (unkept > 0) spoken.push({ id: overflowId(waiting.epoch, waiting.total - saidUnkept), text: speakOverflow(unkept) });
+    if (ack) {
+      notices = spoken;
+    } else {
+      for (const item of waiting.items) fullSentences.delete(item.id);
+      text = [...spoken.map((item) => item.text), text].filter(Boolean).join("\n") || null;
+    }
+    if (unseenNotices.length) {
+      text = [...unseenNotices, text].filter(Boolean).join("\n");
+      unseenNotices = [];
+    }
+  }
+  return NextResponse.json({
+    watch: { ...lastWatch, held: outboundHeld() },
+    stack: { headline: board.headline, blocked: board.blocked.length },
+    text,
+    notices,
+  });
+}
+
+/** The short hashes of the findings the audit ledger recorded in the last eight days. */
+async function recordedFindings(): Promise<string[]> {
+  const rows = await prisma.auditEvent
+    .findMany({ where: { action: "local_breaker", at: { gte: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) } }, select: { detail: true }, orderBy: { at: "desc" }, take: 400 })
+    .catch(() => [] as { detail: string }[]);
+  return [...new Set(rows.map((row) => /\bsig=([0-9a-f]{16})\b/.exec(row.detail)?.[1]).filter((sig): sig is string => Boolean(sig)))];
+}
+
 export async function GET() {
   await ensureSeeded();
   const [state, glm] = await Promise.all([snapshot(), glmStatus()]);
@@ -320,69 +602,25 @@ export async function POST(request: Request) {
     consent?: boolean;
     quiet?: boolean;
     watch?: boolean;
+    headless?: boolean;
+    ack?: unknown;
   } | null;
   if (body?.watch === true) {
-    const [raw, state] = await Promise.all([readLocalBreaker(), snapshot()]);
-    const reading = await noteBaseline(raw);
-    await expireBreakerRules();
-    const decision = decideBreaker(reading);
-    let text: string | null = null;
-    if (decision && !state.killSwitch && (await claimBreaker(decision.signature))) {
-      await rememberBreaker(decision);
-      holdOutbound(10 * 60 * 1000);
-      const block = decision.blockIp ? await blockPublicSource(decision.blockIp) : "skipped";
-      const blocked = block === "blocked";
-      const speech = await engage(
-        { policy: decision.policy, slug: decision.slug, seen: decision.seen },
-        { releaseBudget: false, ledgerNote: false },
-      );
-      const net = decision.blockIp
-        ? blocked
-          ? "已挡住该来源的入站，三十分钟后、我下一次读数时撤掉。"
-          : block === "not-admin"
-            ? "入站规则没有写成：写防火墙规则要管理员权限，Athena 现在不是以管理员身份运行的。只记下了来源。"
-            : process.platform === "win32"
-              ? "入站规则没有写成。只记下了来源。"
-              : "这台系统上我不写防火墙规则，只记下了来源。"
-        : "";
-      // The task, start-item and credential facts already say nothing was deleted; say it once.
-      const kept = decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
-      text = `${decision.fact}${net}对外模型调用先停。${speech.text}${kept}`;
-      await prisma.auditEvent.create({
-        data: {
-          actor: "athena-dot",
-          moduleSlug: decision.slug,
-          action: "local_breaker",
-          detail: `${decision.kind} failed=${reading.failed} block=${block}`,
-        },
-      });
-    }
-    const board = await stackBoard();
-    lastWatch = {
-      log: raw.log,
-      failed: raw.failed,
-      tasks: reading.tasks.length,
-      starts: reading.starts.length,
-      users: reading.users.length,
-      tasksOk: raw.tasksOk,
-      startsOk: raw.startsOk,
-      usersOk: raw.usersOk,
-    };
-    return NextResponse.json({
-      watch: { ...lastWatch, held: outboundHeld() },
-      stack: { headline: board.headline, blocked: board.blocked.length },
-      text,
-    });
+    // `ack` lists the findings the page has shown. Its presence, even empty, says the page handles `notices`.
+    const ack = Array.isArray(body.ack) ? body.ack.filter((item): item is string => typeof item === "string").slice(0, 20) : null;
+    return watchOnce(body.headless === true, ack);
   }
-  const message = String(body?.message ?? "");
+  const message = String(body?.message ?? "").slice(0, MESSAGE_MAX);
   const consent = Boolean(body?.consent) || asksToSeeHost(message);
   const quiet = Boolean(body?.quiet);
   const intent = parseIntent(message);
 
   // A pending reading is confirmed by the very next thing the owner says, or not at all.
-  const confirmed =
-    intent.kind === "confirm" && pendingMove && Date.now() - pendingMove.at < PENDING_TTL_MS ? pendingMove.move : null;
-  if (!quiet) pendingMove = null;
+  const waiting = pendingMove && Date.now() - pendingMove.at < PENDING_TTL_MS ? pendingMove : null;
+  // A question about a typed report wants the word itself; anything looser leaves it standing once more.
+  const loose = intent.kind === "confirm" && waiting?.typed === true && !SAYS_CONFIRM.test(message.trim());
+  const confirmed = intent.kind === "confirm" && waiting && !loose ? waiting.move : null;
+  if (!quiet && !loose) pendingMove = null;
 
   let speech: DotSpeech = speakTalk();
 
@@ -392,6 +630,8 @@ export async function POST(request: Request) {
         data: { actor: "human", moduleSlug: confirmed.slug, action: "confirm", detail: confirmed.seen.slice(0, 200) },
       });
       speech = await engage(confirmed);
+    } else if (loose) {
+      speech = { mood: "gated", intent: "confirm", text: "我没有动。要按刚才那一手处理，请回「确认」两个字；不是的话直接接着说。" };
     } else {
       speech = speakNothingPending();
     }
@@ -425,6 +665,13 @@ export async function POST(request: Request) {
     }
   }
   else if (intent.kind === "secaudit") speech = await securityAudit(intent);
+  else if (intent.kind === "basics") {
+    // Asked for by name, so this is the owner's consent to read this machine's own state.
+    const port = Number(process.env.ATHENA_LISTEN_PORT);
+    const report = await runBasics({ prisma, athenaPort: Number.isInteger(port) && port > 0 ? port : null, loaded: process.env });
+    const worst = report.items.some((item) => item.grade === "action") ? "gated" : "watching";
+    speech = { mood: worst, intent: "basics", text: speakBasics(report, intent.only) };
+  }
   else if (intent.kind === "status") speech = intent.asked ? await groundedStatus() : speakStatus(await snapshot());
   else if (intent.kind === "kill") {
     await setKill(prisma, intent.on);
@@ -519,8 +766,10 @@ export async function POST(request: Request) {
       const proposed = read ? readSuggestion(read.text, message) : null;
       if (routine) {
         const move = { policy: routine.policy, slug: routine.slug, seen: routine.seen };
-        pendingMove = { move, at: Date.now() };
-        speech = speakSuggestion({ reading: routine.seen, outcome: outcomeLabel(move), quote: "", by: "rule" });
+        // "report": a rule that only ever asks heard a typed report. "routine": the line reads like the owner's own work.
+        const typed = routine.ask === "report";
+        pendingMove = { move, at: Date.now(), typed };
+        speech = speakSuggestion({ reading: routine.seen, outcome: outcomeLabel(move), quote: "", by: typed ? "report" : "rule" });
       } else if (proposed) {
         pendingMove = { move: proposed.move, at: Date.now() };
         speech = speakSuggestion({

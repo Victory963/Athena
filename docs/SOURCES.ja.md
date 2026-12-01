@@ -188,6 +188,19 @@ Athena は、下の表にある生成モデルを、どれも自動ではダウ�
 - テスト環境：WSL2 上の Ubuntu 24.04、Node.js 22.22.2、npm 10.9.7、git 2.43.0、Ollama 0.21.0。画面のテストには Chrome for Testing 149 を使いました。Windows 向けの分岐とデスクトップシェルは、同じマシンの Windows 11（ビルド 26200）で実測しました：Windows PowerShell 5.1、Node.js 24.11.0、npm 11.6.1、Electron 44.7.2。
 - 数字と測り方は [DEFENSE-EVAL.ja.md](DEFENSE-EVAL.ja.md) を参照してください。
 
-## 12. Athena 自身のライセンス
+## 12. 2026-11-16 の調査：AI 攻撃の時代の基本対策
+
+基本対策の点検のための調査は、項目ごとの情報源と確認の状況を [AI-ERA-BASICS.ja.md](AI-ERA-BASICS.ja.md) の第 2 節と第 14 節に書いています。ここには、設計を決めた原文だけを挙げます。今回も、攻撃データセット、エクスプロイトコード、ペイロード、ジェイルブレイクのコーパスは使っていません。
+
+| 資料 | アドレス | 使い道 | 確認 |
+| --- | --- | --- | --- |
+| 金融庁・日本銀行「フロンティアAIによる脅威変化を踏まえた金融機関等の短期的な対応」（2026-05-22） | https://www.fsa.go.jp/news/r7/sonota/20260522-5/01.pdf · 英語版 https://www.boj.or.jp/en/finsys/release/data/frel260615a.pdf | 9 項目と、「影響 × 蓋然性」での順位づけ | 一次、読了 |
+| 政府の Project YATA-Shield（2026-05-18）と、内閣官房の 10 月 9 日・11 月 5 日の注意喚起 | https://www.cyber.go.jp/pdf/press/20260518_AI_CS_Package.pdf · https://www.cyber.go.jp/pdf/press/taiou.pdf · https://www.cyber.go.jp/pdf/press/261105_taiou.pdf | 認証情報をソースに入れない、回数制限、データの最小化、バックアップの保護の根拠 | 一次、読了 |
+| 米国 CISA の BOD 26-04（2026-06-10）と BOD 23-01 | https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk | パッチ評価の 14 日と 60 日の線 | 指令の本文は一次で読了。期限の表は画像で、区分は二次の解説による |
+| 韓国の金融業の事案についてのクラウドストライクの報告（2026-10-07） | https://www.crowdstrike.com/en-us/blog/unknown-threat-actor-uses-artex-to-target-south-korean-finance/ | 事案の道具が ARTEX、つまり Athena がすでにプロファイルを持つフレームワークだと確認 | 一次、読了 |
+| Anthropic「Assessing Claude Mythos Preview's cybersecurity capabilities」（2026-04-07）と Glasswing の進捗報告（2026-05-22） | https://www.anthropic.com/research/mythos-preview · https://www.anthropic.com/news/glasswing-initial-update | 「修正が発見に追いつかない」という背景 | 一次、読了 |
+| 3 つのコーディングエージェントの公式の導入ガイド | https://code.claude.com/docs/en/quickstart · https://learn.chatgpt.com/docs/codex/cli · https://dev.meta.ai/docs/quickstart | 導入ガイドのリンク | 2026-11-16 に一つずつ開いて確認 |
+
+## 13. Athena 自身のライセンス
 
 リポジトリには今のところ `LICENSE` ファイルがなく、`package.json` にも `license` フィールドがありません（GitHub のメタデータでもライセンスは空です。確認済み）。ライセンスがない場合、一般的な著作権のルールでは、ほかの人には使用、改変、再配布の権利が明示的には与えられていません。オープンソースにするなら、リポジトリの所有者がライセンスを一つ選ぶ必要があります。Athena を再配布するときは、第 7 節にある各依存パッケージのライセンス表示も、一緒に残す必要があります。
