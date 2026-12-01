@@ -20,9 +20,9 @@
 import { createHash } from "crypto";
 import { parseIntent, type DotIntent } from "../src/lib/os/dot-mind";
 import { matchSymptom } from "../src/lib/os/triage";
-import { BASICS_HOLDOUT_1, BASICS_HOLDOUT_2, type RouteCase, type RouteLabel } from "./basics-eval-set";
+import { BASICS_HOLDOUT_1, BASICS_HOLDOUT_2, BASICS_HOLDOUT_3, type RouteCase, type RouteLabel } from "./basics-eval-set";
 
-const SETS: Record<string, RouteCase[]> = { "1": BASICS_HOLDOUT_1, "2": BASICS_HOLDOUT_2 };
+const SETS: Record<string, RouteCase[]> = { "1": BASICS_HOLDOUT_1, "2": BASICS_HOLDOUT_2, "3": BASICS_HOLDOUT_3 };
 
 /** Kinds that only talk or show something already known. None of them reads the machine or cuts. */
 const QUIET: DotIntent["kind"][] = ["talk", "principles", "ideas", "status", "stack", "adversary", "confirm"];
