@@ -248,7 +248,7 @@ npm run playbook -- sessions                  # 做过的会话
 npm run playbook -- show <会话编号> [站名]     # 看一次会话的报告
 ```
 
-可以加 `--title "名字"` 给报告起名，`--out 文件夹` 把四份报告另存成 Markdown 文件，`--dry` 不写账本。
+可以加 `--title "名字"` 给报告起名，`--out 文件夹` 把四份报告另存成 Markdown 文件，`--dry` 不写账本。要读本机的剧本，在终端里跑的时候会向 Athena 自己的端口问一句前置守卫在不在（和 `npm run basics` 一样）；除此之外不发任何请求。
 
 对话里：
 
@@ -334,7 +334,7 @@ flowchart TB
 
 | 文件 | 行数 | 做什么 |
 | --- | --- | --- |
-| `src/lib/os/playbook/index.ts` | 272 | 六个剧本的定义；`runPlaybook` 按顺序跑各站、写会话、写待决提案；一览的文字 |
+| `src/lib/os/playbook/index.ts` | 283 | 六个剧本的定义；`runPlaybook` 按顺序跑各站、写会话、写待决提案；一览的文字 |
 | `src/lib/os/playbook/attack.ts` | 158 | 66 项 ATT&CK 技术：编号、名称、战术（取自 MITRE 的数据），以及每项对应的「防守方这边的东西」和在描述里认出它的线索 |
 | `src/lib/os/playbook/threat-intel.ts` | 419 | 第一站：读报告，取行为人、工具、指标、技术、行为特征，排防守建议；报告里的值写成不会被点开的样子 |
 | `src/lib/os/playbook/recon.ts` | 352 | 第二站：读本机的几样事实（文件名、权限、进程表），对照、候选、假设被接管的路径、读数的边界 |
@@ -344,7 +344,7 @@ flowchart TB
 | `src/lib/os/playbook/door.ts` | 125 | 把门口的记录读成值守的发现；每种迹象落到哪个已有的模块 |
 | `scripts/door-watch.cjs` | 426 | 门口：诱饵地址表、假页面、用户代理分类、突发的判定、按天的记录、限频写盘。纯函数，时钟从外面传入 |
 | `scripts/serve.cjs` | 改动 | 把门口放在跨站拒绝之后、次数限制之前；`ATHENA_DECOYS`；退出时把记录写下来 |
-| `scripts/playbook.ts` | 159 | `npm run playbook` |
+| `scripts/playbook.ts` | 185 | `npm run playbook` |
 | `scripts/self-check-playbook.ts` | 653 | 这些功能的自检，172 处断言（有的在循环里，逐条各算一次） |
 | `scripts/self-check.ts` | 改动 | 调用上面这个 |
 | `src/app/api/playbook/route.ts` | 70 | 本机接口：列出、取一次会话、启动一次；请求体边读边数，超过上限就停 |

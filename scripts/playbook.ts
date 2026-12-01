@@ -17,12 +17,15 @@
  *   --dry         write nothing to the ledger
  *
  * The report is a text file you saved or pasted. Nothing is fetched from the network: Athena does not
- * follow addresses, and an address in a report is not one to visit. Every station only reads; the
+ * follow addresses, and an address in a report is not one to visit. The one request this command
+ * makes is to Athena's own port on this machine, to ask whether the front guard is running. Every station only reads; the
  * drafts of detections are left as one pending proposal for you, and nothing is switched on.
  */
 import { mkdir, open, writeFile } from "fs/promises";
+import http from "http";
 import path from "path";
 import { PrismaClient } from "@prisma/client";
+import { parseFront, type FrontGuard } from "../src/lib/os/basics";
 import { PLAYBOOKS, STATION_LABEL, STATUS_LABEL, listSessions, loadSession, runPlaybook, sessionClock, speakGlance, type PlaybookName, type Station } from "../src/lib/os/playbook";
 import { VERDICT_LABEL } from "../src/lib/os/playbook/posture";
 import { REPORT_MAX_CHARS } from "../src/lib/os/playbook/threat-intel";
@@ -67,6 +70,26 @@ async function readReport(file: string): Promise<string> {
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * Ask the running server, over loopback, what stands in front of it. Null when nothing answers.
+ * The same single question `npm run basics` asks: from a terminal there is no other way to know
+ * that the front guard and its limits are in place, and without it the check would say they are not.
+ */
+function probeFront(port: number): Promise<FrontGuard> {
+  return new Promise((resolve) => {
+    const request = http.get({ host: "127.0.0.1", port, path: "/api/status", timeout: 3000 }, (response) => {
+      response.resume();
+      const header = response.headers["x-athena-front"];
+      resolve(parseFront(typeof header === "string" ? header : null));
+    });
+    request.on("error", () => resolve(null));
+    request.on("timeout", () => {
+      request.destroy();
+      resolve(null);
+    });
+  });
 }
 
 function option(args: string[], name: string): string | null {
@@ -135,7 +158,10 @@ async function main() {
       // The one argument this playbook takes: the id of a row of the audit ledger.
       text = target;
     }
-    const result = await runPlaybook({ prisma, name, text, title: option(args, "--title") ?? undefined, persist: !args.includes("--dry"), athenaPort: launchConfig().port });
+    // The stations that read this machine use the basics check, which wants to know who is in front of Athena's port.
+    const port = launchConfig().port;
+    const front = playbook?.stations.some((station) => station === "recon" || station === "posture-prioritization") ? await probeFront(port) : null;
+    const result = await runPlaybook({ prisma, name, text, title: option(args, "--title") ?? undefined, persist: !args.includes("--dry"), athenaPort: front ? port : null, front });
     console.log(speakGlance(result));
     if (result.id) console.log(`\n会话编号 ${result.id}。四份报告：npm run playbook -- show ${result.id}${result.proposalMade ? "\n起草的检测已经作为一条待决提案放进治理列表，等你看；没有一条被启用。" : ""}`);
     const out = option(args, "--out");

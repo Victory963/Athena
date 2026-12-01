@@ -248,7 +248,7 @@ npm run playbook -- sessions                  # これまでのセッション
 npm run playbook -- show <セッション番号> [工程名]   # 一回のセッションのレポート
 ```
 
-`--title "名前"` でレポートに名前をつけ、`--out フォルダ` で四つのレポートを Markdown ファイルとしても保存し、`--dry` で台帳に何も書きません。
+`--title "名前"` でレポートに名前をつけ、`--out フォルダ` で四つのレポートを Markdown ファイルとしても保存し、`--dry` で台帳に何も書きません。本機を読むプレイブックを端末から動かすときは、前段のガードが動いているかを Athena 自身のポートに一度だけ尋ねます（`npm run basics` と同じです）。それ以外の要求は送りません。
 
 対話では：
 
@@ -334,7 +334,7 @@ flowchart TB
 
 | ファイル | 行数 | 何をするか |
 | --- | --- | --- |
-| `src/lib/os/playbook/index.ts` | 272 | 六つのプレイブックの定義。`runPlaybook` が工程を順に動かし、セッションと保留中の提案を書く。一覧の文章 |
+| `src/lib/os/playbook/index.ts` | 283 | 六つのプレイブックの定義。`runPlaybook` が工程を順に動かし、セッションと保留中の提案を書く。一覧の文章 |
 | `src/lib/os/playbook/attack.ts` | 158 | ATT&CK の技術 66 個：番号、名称、戦術（MITRE のデータから）、それぞれが対応する「守る側にあるもの」、説明の中でそれを見つける手がかり |
 | `src/lib/os/playbook/threat-intel.ts` | 419 | 第一工程：レポートを読み、行為者、ツール、指標、技術、振る舞いを取り出し、防御の推奨に順位をつける。レポートの値はクリックできない形で書く |
 | `src/lib/os/playbook/recon.ts` | 352 | 第二工程：この機械のいくつかの事実（ファイル名、権限、プロセスの一覧）を読む。対照表、候補、乗っ取られたと仮定した経路、読み取りの限界 |
@@ -344,7 +344,7 @@ flowchart TB
 | `src/lib/os/playbook/door.ts` | 125 | 戸口の記録を、見張りの発見として読む。兆候ごとに、どの既存のモジュールに落ちるか |
 | `scripts/door-watch.cjs` | 426 | 戸口：おとりのアドレスの表、偽のページ、ユーザーエージェントの分類、集中の判定、一日ごとの記録、書き込みの上限。純粋な関数で、時計は外から渡す |
 | `scripts/serve.cjs` | 変更 | 戸口を、クロスサイトの拒否のあと、回数制限の前に置く。`ATHENA_DECOYS`。終了時に記録を書く |
-| `scripts/playbook.ts` | 159 | `npm run playbook` |
+| `scripts/playbook.ts` | 185 | `npm run playbook` |
 | `scripts/self-check-playbook.ts` | 653 | これらの機能の自己検査。アサーションは 172 か所（ループの中のものは、項目ごとに一回ずつ数える） |
 | `scripts/self-check.ts` | 変更 | 上のものを呼ぶ |
 | `src/app/api/playbook/route.ts` | 70 | ローカルのインターフェース：一覧、一回のセッション、一回の開始。本文は読みながら数え、上限で読むのをやめる |

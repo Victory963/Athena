@@ -144,7 +144,7 @@ Athena/
 | `basics/remote-login.ts` | 349 | SSH とリモートデスクトップの設定の計測 | `readRemoteLogin`、`parseSshd` |
 | `basics/notices.ts` | 251 | 見張りが見つけたこと：事実だけを記録し、文はコードが組み立て、名前は設定か台帳が知っているときだけ口にする | `queueNotice`、`takeNotices`、`speakNotice` |
 | `basics/atomic.ts` | 21 | 状態ファイルの不可分な書き込み：一時ファイルに書いてから名前を変える | `writeAtomic` |
-| `playbook/index.ts` | 272 | 防護プレイブック：六つの定義、工程を順に動かす、セッションと保留中の提案を書く | `PLAYBOOKS`、`runPlaybook`、`speakGlance`、`listSessions`、`loadSession` |
+| `playbook/index.ts` | 283 | 防護プレイブック：六つの定義、工程を順に動かす、セッションと保留中の提案を書く | `PLAYBOOKS`、`runPlaybook`、`speakGlance`、`listSessions`、`loadSession` |
 | `playbook/attack.ts` | 158 | ATT&CK の技術 66 個（番号、名称、戦術は MITRE のデータから）、それぞれが対応する「守る側にあるもの」と、見つける手がかり | `TECHNIQUES`、`techniqueById`、`SURFACE_LABEL` |
 | `playbook/threat-intel.ts` | 419 | 第一工程：文章から行為者、ツール、指標、技術を読み取る。レポートの値はクリックできない形で書く | `extractThreatIntel`、`reportThreatIntel`、`refang` |
 | `playbook/recon.ts` | 352 | 第二工程：このコンピュータの構成だけから、対照表、候補、乗っ取られたと仮定した経路 | `readHostFacts`、`assessExposure`、`reportRecon` |

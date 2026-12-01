@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import type { PrismaClient } from "@prisma/client";
-import { runBasics, type BasicsReport } from "../basics";
+import { runBasics, type BasicsReport, type FrontGuard } from "../basics";
 import { isWsl, readExposure, type ExposureReading } from "../basics/exposure";
 import { stateDir as breakerStateDir } from "../local-breaker";
 import { TECHNIQUES } from "./attack";
@@ -129,7 +129,18 @@ function storedOutput(output: unknown): string {
  * Run a playbook. With `persist` false nothing is written (the self-check and a dry run use that).
  * A station that fails is recorded as failed and the ones after it carry on with what there is.
  */
-export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookName; text?: string; title?: string; sources?: Sources; persist?: boolean; stateDir?: string; athenaPort?: number | null }): Promise<SessionResult> {
+export async function runPlaybook(input: {
+  prisma: PrismaClient;
+  name: PlaybookName;
+  text?: string;
+  title?: string;
+  sources?: Sources;
+  persist?: boolean;
+  stateDir?: string;
+  athenaPort?: number | null;
+  /** What stands in front of Athena's interface, when the caller is not the server itself (the terminal asks the running server). Left out inside the server, which knows. */
+  front?: FrontGuard;
+}): Promise<SessionResult> {
   const playbook = PLAYBOOKS.find((item) => item.name === input.name);
   if (!playbook) throw new Error(`no playbook named ${input.name}`);
   const text = (input.text ?? "").slice(0, REPORT_MAX_CHARS + 1);
@@ -157,7 +168,7 @@ export async function runPlaybook(input: { prisma: PrismaClient; name: PlaybookN
     if (basics !== undefined) return basics;
     // The check is read once and shared. It is asked to look only: no row in the ledger, no canary
     // file planted, no clock started for a waiting update. A playbook leaves this computer as it found it.
-    basics = sources.basics ? await sources.basics() : await runBasics({ prisma, persist: false, observe: true, stateDir: state, athenaPort: input.athenaPort ?? null }).catch(() => null);
+    basics = sources.basics ? await sources.basics() : await runBasics({ prisma, persist: false, observe: true, stateDir: state, athenaPort: input.athenaPort ?? null, ...(input.front === undefined ? {} : { front: input.front }) }).catch(() => null);
     return basics;
   };
 

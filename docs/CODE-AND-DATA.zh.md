@@ -144,7 +144,7 @@ Athena/
 | `basics/remote-login.ts` | 349 | SSH 和远程桌面的设置读数 | `readRemoteLogin`、`parseSshd` |
 | `basics/notices.ts` | 251 | 值守发现的事：只存事实，由代码生成句子，名字要设置或账本认得才说 | `queueNotice`、`takeNotices`、`speakNotice` |
 | `basics/atomic.ts` | 21 | 状态文件的原子写入：先写临时文件，再改名 | `writeAtomic` |
-| `playbook/index.ts` | 272 | 防护剧本：六个剧本的定义，按顺序跑各站，写会话和待决提案 | `PLAYBOOKS`、`runPlaybook`、`speakGlance`、`listSessions`、`loadSession` |
+| `playbook/index.ts` | 283 | 防护剧本：六个剧本的定义，按顺序跑各站，写会话和待决提案 | `PLAYBOOKS`、`runPlaybook`、`speakGlance`、`listSessions`、`loadSession` |
 | `playbook/attack.ts` | 158 | 66 项 ATT&CK 技术（编号、名称、战术取自 MITRE 的数据），每项对应的「防守方这边的东西」和认出它的线索 | `TECHNIQUES`、`techniqueById`、`SURFACE_LABEL` |
 | `playbook/threat-intel.ts` | 419 | 第一站：从一段文字里读出行为人、工具、指标、技术；报告里的值写成点不开的样子 | `extractThreatIntel`、`reportThreatIntel`、`refang` |
 | `playbook/recon.ts` | 352 | 第二站：只凭这台电脑的配置对照、排候选、推「假设被接管」的路径 | `readHostFacts`、`assessExposure`、`reportRecon` |

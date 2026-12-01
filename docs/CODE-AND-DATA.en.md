@@ -144,7 +144,7 @@ All the defensive logic is in this directory.
 | `basics/remote-login.ts` | 349 | SSH and Remote Desktop settings | `readRemoteLogin`, `parseSshd` |
 | `basics/notices.ts` | 251 | What the watch found: facts only, the sentence is built by the code, a name is spoken only when the settings or the ledger know it | `queueNotice`, `takeNotices`, `speakNotice` |
 | `basics/atomic.ts` | 21 | Atomic writes of state files: write a temporary file, then rename it | `writeAtomic` |
-| `playbook/index.ts` | 272 | The playbooks: the six definitions, running the stations in order, writing the session and the pending proposal | `PLAYBOOKS`, `runPlaybook`, `speakGlance`, `listSessions`, `loadSession` |
+| `playbook/index.ts` | 283 | The playbooks: the six definitions, running the stations in order, writing the session and the pending proposal | `PLAYBOOKS`, `runPlaybook`, `speakGlance`, `listSessions`, `loadSession` |
 | `playbook/attack.ts` | 158 | 66 ATT&CK techniques (ids, names and tactics from MITRE's data), the "thing on the defender's side" each maps to, and the cue that finds it | `TECHNIQUES`, `techniqueById`, `SURFACE_LABEL` |
 | `playbook/threat-intel.ts` | 419 | Station one: reads actors, tools, indicators and techniques out of a text; values from the report are written so they cannot be clicked | `extractThreatIntel`, `reportThreatIntel`, `refang` |
 | `playbook/recon.ts` | 352 | Station two: from this computer's configuration alone, the comparison, the candidates and the paths under takeover | `readHostFacts`, `assessExposure`, `reportRecon` |

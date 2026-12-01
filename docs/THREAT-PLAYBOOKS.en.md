@@ -248,7 +248,7 @@ npm run playbook -- sessions                  # the sessions so far
 npm run playbook -- show <session id> [station]   # the reports of one session
 ```
 
-`--title "name"` names the report, `--out folder` also saves the four reports as Markdown files, and `--dry` writes nothing to the ledger.
+`--title "name"` names the report, `--out folder` also saves the four reports as Markdown files, and `--dry` writes nothing to the ledger. A playbook that reads this machine, when run from the terminal, asks Athena's own port once whether the front guard is running (as `npm run basics` does); it sends no other request.
 
 In the chat:
 
@@ -334,7 +334,7 @@ The text of a report never enters a model's prompt: it does not go through the c
 
 | File | Lines | What it does |
 | --- | --- | --- |
-| `src/lib/os/playbook/index.ts` | 272 | The six playbooks; `runPlaybook` runs the stations in order, writes the session and the pending proposal; the at-a-glance text |
+| `src/lib/os/playbook/index.ts` | 283 | The six playbooks; `runPlaybook` runs the stations in order, writes the session and the pending proposal; the at-a-glance text |
 | `src/lib/os/playbook/attack.ts` | 158 | 66 ATT&CK techniques: id, name and tactics (from MITRE's data), the "thing on the defender's side" each maps to, and the cue that finds it in a description |
 | `src/lib/os/playbook/threat-intel.ts` | 419 | Station one: reads the report for actors, tools, indicators, techniques and behaviours, ranks the recommendations; values from the report are written so they cannot be clicked |
 | `src/lib/os/playbook/recon.ts` | 352 | Station two: reads a few facts of this machine (file names, permissions, the process table); the comparison, the candidates, the paths under takeover, the limits of the reading |
@@ -344,7 +344,7 @@ The text of a report never enters a model's prompt: it does not go through the c
 | `src/lib/os/playbook/door.ts` | 125 | Reads the door's record into findings for the watch; which existing module each sign lands on |
 | `scripts/door-watch.cjs` | 426 | The door: the table of decoy addresses, the fake pages, the classes of user agent, the test for a burst, the per-day record, the bounded writes. Plain functions; the clock is passed in |
 | `scripts/serve.cjs` | changed | Puts the door after the cross-site refusal and before the request limits; `ATHENA_DECOYS`; writes the record on the way out |
-| `scripts/playbook.ts` | 159 | `npm run playbook` |
+| `scripts/playbook.ts` | 185 | `npm run playbook` |
 | `scripts/self-check-playbook.ts` | 653 | The self-check of all this, 172 assertion sites (some sit in loops and count once per item) |
 | `scripts/self-check.ts` | changed | Calls the one above |
 | `src/app/api/playbook/route.ts` | 70 | The local interface: list, one session, start one; the body is counted as it is read, and reading stops at the limit |
