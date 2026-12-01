@@ -64,6 +64,7 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
   const [screenNote, setScreenNote] = useState("正常");
   const [cameraNote, setCameraNote] = useState("正常");
   const [guardLine, setGuardLine] = useState("本机断路器在看失败登录、新计划任务和新账户");
+  const [stackLine, setStackLine] = useState("模型栈：首选 GLM-5.3，轻量 Qwen，日志 DeepSeek V4 Flash");
   const bottom = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const screenVideo = useRef<HTMLVideoElement>(null);
@@ -74,6 +75,20 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
   const micContext = useRef<AudioContext | null>(null);
   const timers = useRef<{ screen?: number; camera?: number; mic?: number }>({});
   const alerted = useRef<{ screen?: Look; camera?: Look }>({});
+  /**
+   * Ids of the watch findings this page has shown; sent back on the next poll so the server can let go of
+   * them. Kept in localStorage as well: the chat lines are kept there, so after a reload the line is still
+   * on screen and must not be added a second time.
+   */
+  const shownNotices = useRef<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("athena-shown-notices") ?? "[]") as unknown;
+      if (Array.isArray(saved)) shownNotices.current = saved.filter((id): id is string => typeof id === "string").slice(-20);
+    } catch {
+      // nothing saved, or storage is not available
+    }
+  }, []);
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
   const bot = bots.find((item) => item.id === activeId) ?? bots[0];
@@ -128,12 +143,14 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
         const response = await fetch("/api/bot", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ watch: true }),
+          // `ack` names the findings of the background watch that this page has already shown.
+          body: JSON.stringify({ watch: true, ack: shownNotices.current }),
           signal: AbortSignal.timeout(15000),
         });
         if (!response.ok || stop) return;
         const data = (await response.json()) as {
           text?: string | null;
+          notices?: { id: string; text: string }[];
           watch?: {
             failed?: number;
             tasks?: number;
@@ -145,6 +162,7 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
             usersOk?: boolean;
             held?: boolean;
           };
+          stack?: { headline?: string; blocked?: number };
         };
         const watch = data.watch;
         if (watch) {
@@ -160,6 +178,20 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
           setGuardLine(
             ["本机断路", auth, tasks, starts, users, watch.held ? "对外调用已停" : ""].filter(Boolean).join(" · "),
           );
+        }
+        if (data.stack?.headline) setStackLine(data.stack.headline);
+        // Findings the server's own watch made earlier. The server keeps each one until this page names it
+        // in `ack`, so a reply that was dropped is not the end of the finding; each is said once here.
+        const waiting = Array.isArray(data.notices) ? data.notices : [];
+        for (const notice of waiting) {
+          if (shownNotices.current.includes(notice.id)) continue;
+          sayRef.current(notice.text);
+        }
+        shownNotices.current = [...new Set([...shownNotices.current.filter((id) => waiting.some((notice) => notice.id === id)), ...waiting.map((notice) => notice.id)])];
+        try {
+          window.localStorage.setItem("athena-shown-notices", JSON.stringify(shownNotices.current));
+        } catch {
+          // storage is not available: the ids live for this page only
         }
         if (data.text) sayRef.current(data.text);
       } catch {
@@ -458,7 +490,8 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
   async function send(text: string, quiet = false) {
     const trimmed = text.trim();
     if (!trimmed || busy || !bot) return;
-    const checkup = /看这台|查一下|检查我|我的\s*pc|\bpc\b|这台电脑|我的电脑/i.test(trimmed);
+    // Same wording the server accepts as an explicit ask to look at this machine (asksToSeeHost).
+    const checkup = /看这台|看看本机|本机状态|允许看本机|(看|查|检查|扫|瞧)(一下|看看?)?(我的|这台|这部)?\s*(电脑|pc|本机|机器)/i.test(trimmed);
     const nextConsent = consent || checkup;
     if (nextConsent && !consent) setConsent(true);
     setDraft("");
@@ -545,6 +578,7 @@ export function AthenaDot({ shell = false }: { shell?: boolean }) {
           <input className="athena-title" aria-label="Bot 名称" value={bot?.name ?? ""} onChange={(event) => rename(event.target.value)} />
         </header>
         <p className="athena-guard">{guardLine}</p>
+        <p className="athena-guard">{stackLine}</p>
 
         <div className="athena-thread">
           {bot?.lines.map((line) => (

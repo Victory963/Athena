@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+/**
+ * `npm run dev` / `npm start`. Runs Next behind a loopback Host guard that
+ * every request and every websocket upgrade passes through first.
+ *
+ * Why a guard here as well as in src/middleware.ts: in development, Next serves
+ * its own internal endpoints (the hot reloader, /__nextjs_source-map,
+ * /__nextjs_launch-editor) ahead of the app's middleware, so the middleware's
+ * loopback Host check never saw them. A page whose DNS name is re-pointed at
+ * 127.0.0.1 could reach those endpoints with its own Host header. This front
+ * guard refuses a non-loopback Host before Next handles the request at all, so
+ * the development endpoints are covered too. The address is loopback by
+ * default; ATHENA_ALLOWED_HOSTS lists any other names the owner permits, the
+ * same list src/lib/os/request-guard.ts uses.
+ *
+ * Two more things happen here because this is the one door every request uses:
+ * request limits (scripts/rate-limit.cjs; a caller over the limit gets 429),
+ * and a watch that does not depend on a page being open: once a minute the
+ * server asks its own watch endpoint for a reading, so the breaker, the canary
+ * files and the coverage record keep going with no window on screen.
+ * ATHENA_HEADLESS_WATCH=0 turns that off.
+ *
+ * No shell and no npx, so it behaves the same on Windows, macOS and Linux.
+ */
+const crypto = require("crypto");
+const http = require("http");
+const path = require("path");
+const next = require("next");
+const { launchConfig } = require("../electron/launch-config.cjs");
+const { createLimiter, describeFront } = require("./rate-limit.cjs");
+
+// Kept in step with LOOPBACK_HOST in src/lib/os/request-guard.ts.
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
+
+function hostAllowed(raw) {
+  const host = String(raw ?? "").trim().toLowerCase();
+  if (!host) return false;
+  if (LOOPBACK_HOST.test(host)) return true;
+  const extra = String(process.env.ATHENA_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  return extra.includes(host);
+}
+
+const mode = process.argv[2] === "start" ? "start" : "dev";
+const config = launchConfig();
+const root = path.join(__dirname, "..");
+
+/**
+ * Marks the server's own watch request. A flood of writes fills the write limit; without this
+ * the flood would also push the watch out, which is exactly when the watch matters. The value
+ * is random per process and never leaves it, so nothing else can claim the exemption.
+ */
+const INTERNAL_HEADER = "x-athena-internal";
+const INTERNAL_TOKEN = crypto.randomBytes(24).toString("hex");
+
+function isInternal(req) {
+  const given = Buffer.from(String(req.headers[INTERNAL_HEADER] ?? ""));
+  const wanted = Buffer.from(INTERNAL_TOKEN);
+  return given.length === wanted.length && crypto.timingSafeEqual(given, wanted);
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * The same cross-site test src/lib/os/request-guard.ts applies inside the app, made here first
+ * for one reason: the limiter must not count what the guard is going to refuse. Otherwise any
+ * web page the owner visits could spend the owner's allowance with requests that never get in,
+ * and Athena's own page would be the one that receives 429.
+ * A browser marks a request from another site or another port; a local tool sends neither header.
+ */
+function isCrossSite(req) {
+  const site = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  if (site && site !== "same-origin" && site !== "none") return true;
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin) {
+    try {
+      return new URL(origin).host.toLowerCase() !== String(req.headers.host ?? "").trim().toLowerCase();
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Refused at the door, uncounted: a cross-site call to the interface, or a cross-site write anywhere. */
+/**
+ * The path of a request, as the application behind will see it. A request target can be written as
+ * a whole address ("GET http://host/api/status"), with doubled slashes, with dot segments or with
+ * percent-escapes; read as text, each of those would miss the "/api/" test below and reach the
+ * application uncounted. Null: not a target that can be read.
+ */
+function pathOf(target) {
+  const raw = String(target || "/");
+  try {
+    const url = raw.startsWith("/") ? new URL(raw.replace(/^\/+/, "/"), "http://local") : new URL(raw);
+    const plain = url.pathname.replace(/\/{2,}/g, "/");
+    try {
+      return decodeURIComponent(plain);
+    } catch {
+      return plain;
+    }
+  } catch {
+    return null;
+  }
+}
+
+function refusedCrossSite(req, pathname) {
+  if (!isCrossSite(req)) return false;
+  return pathname.startsWith("/api/") || !SAFE_METHODS.has(String(req.method || "GET").toUpperCase());
+}
+
+/**
+ * One name for every loopback caller. 127.0.0.1, ::1 and ::ffff:127.0.0.1 are the same local
+ * machine; counting them apart would hand a local caller three allowances.
+ */
+function callerKey(address) {
+  const text = String(address ?? "").toLowerCase().replace(/^::ffff:/, "");
+  return text === "::1" || text.startsWith("127.") || text === "" ? "loopback" : text;
+}
+
+/** Ask our own watch endpoint for one reading. Loopback only; the answer is not needed here. */
+function headlessWatch() {
+  const wildcard = config.host === "0.0.0.0" || config.host === "::";
+  const request = http.request(
+    {
+      host: wildcard ? "127.0.0.1" : config.host,
+      port: config.port,
+      path: "/api/bot",
+      method: "POST",
+      timeout: 30_000,
+      // The guard accepts loopback names only, whatever address the server is bound to.
+      headers: { host: `127.0.0.1:${config.port}`, "content-type": "application/json", [INTERNAL_HEADER]: INTERNAL_TOKEN },
+    },
+    (response) => response.resume(),
+  );
+  request.on("error", () => undefined);
+  request.on("timeout", () => request.destroy());
+  request.end(JSON.stringify({ watch: true, headless: true }));
+}
+
+function start() {
+  process.env.NEXT_TELEMETRY_DISABLED = process.env.NEXT_TELEMETRY_DISABLED ?? "1";
+  const limiter = createLimiter();
+  const front = describeFront();
+  // The app reads this to report, in the basics check, that the front guard and the limits are in place.
+  process.env.ATHENA_FRONT = front;
+  process.env.ATHENA_LISTEN_PORT = String(config.port);
+  const app = next({ dev: mode === "dev", dir: root, hostname: config.host, port: config.port });
+  return app
+    .prepare()
+    .then(() => {
+      // Both handlers must be fetched after prepare().
+      const handle = app.getRequestHandler();
+      const upgrade = app.getUpgradeHandler();
+      const server = http.createServer((req, res) => {
+        if (!hostAllowed(req.headers.host)) {
+          res.statusCode = 403;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ error: "这个地址不是本机回环名。Athena 只接受发往 127.0.0.1 或 localhost 的请求。" }));
+          return;
+        }
+        // Said on every answer from here on, refusals included: the terminal check asks the front
+        // who it is, and a 429 to that question must not read as "there is no front".
+        res.setHeader("x-athena-front", front);
+        const pathname = pathOf(req.url);
+        if (pathname === null) {
+          res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+          res.end("bad request target\n");
+          return;
+        }
+        if (refusedCrossSite(req, pathname)) {
+          res.statusCode = 403;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ error: "这个请求来自别的站点或别的端口上的页面。Athena 的接口只给它自己的页面用。" }));
+          return;
+        }
+        const internal = isInternal(req);
+        // The app never sees this header, whoever sent it.
+        delete req.headers[INTERNAL_HEADER];
+        const verdict = internal ? { ok: true } : limiter.check(req.method, pathname, callerKey(req.socket.remoteAddress));
+        if (!verdict.ok) {
+          res.statusCode = 429;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.setHeader("retry-after", String(verdict.retryAfterSec));
+          res.end(JSON.stringify({ error: `请求太密了，超过了每分钟的上限（${verdict.limited}）。${verdict.retryAfterSec} 秒后再试。` }));
+          return;
+        }
+        handle(req, res);
+      });
+      server.on("upgrade", (req, socket, head) => {
+        // A websocket is not covered by the browser's cross-origin rules, so the check is made here:
+        // only Athena's own page may open one (in development that is Next's reload channel).
+        if (!hostAllowed(req.headers.host) || isCrossSite(req)) {
+          socket.destroy();
+          return;
+        }
+        upgrade(req, socket, head);
+      });
+      let watch = null;
+      server.listen(config.port, config.host, () => {
+        console.log(`Athena (${mode}) → ${config.origin}  [bound to ${config.host}]`);
+        if (process.env.ATHENA_HEADLESS_WATCH !== "0") {
+          setTimeout(headlessWatch, 20_000).unref();
+          watch = setInterval(headlessWatch, 60_000);
+          watch.unref();
+        }
+      });
+      for (const signal of ["SIGINT", "SIGTERM"]) {
+        process.on(signal, () => {
+          if (watch) clearInterval(watch);
+          server.close();
+          process.exit(0);
+        });
+      }
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exit(1);
+    });
+}
+
+// Only start the server when run directly; requiring this file (for example to
+// unit-test hostAllowed) must not start anything.
+if (require.main === module) start();
+
+module.exports = { hostAllowed, isInternal, isCrossSite, refusedCrossSite, callerKey, pathOf, start, INTERNAL_HEADER };

@@ -100,3 +100,35 @@ model GovernanceProposal {
   merged    Boolean  @default(false)
   createdAt DateTime @default(now())
 }
+
+/// One row per item of a basics check ("基本功体检"). Counts and names only;
+/// no file contents, no command lines, no secret values.
+model PostureCheck {
+  id      String   @id @default(cuid())
+  at      DateTime @default(now())
+  runId   String
+  item    String
+  status  String
+  score   Int      @default(0)
+  summary String
+  detail  String   @default("{}")
+
+  @@index([runId])
+  @@index([item, at])
+}
+
+/// One row per snapshot of this ledger written by `npm run basics -- backup`.
+/// The record stays here when the backup medium is unplugged, which is the point.
+model BackupRecord {
+  id         String    @id @default(cuid())
+  at         DateTime  @default(now())
+  fileName   String
+  location   String
+  deviceId   String
+  sameDevice Boolean
+  bytes      Int
+  sha256     String
+  rows       Int
+  verifiedAt DateTime?
+  verifyOk   Boolean?
+}

@@ -4,6 +4,8 @@ Athena は個人向けの防御製品です。所有者のコンピュータに�
 
 この文書は、製品の論点、使い方、コードの場所、アーキテクチャ、そして「AI で、AI が駆動するネットワーク攻撃を防ぐ」ときに自律進化が変えてよいものの規則です。走査、悪用、ペイロード、フィッシング文面、攻撃手順は書きません。
 
+> 2026-11-14 注：この文書は以前の製品・アーキテクチャ説明です。導入と起動は [GETTING-STARTED.ja.md](GETTING-STARTED.ja.md) に従ってください。現在の動作原理、コード地図、データベースは [HANDBOOK.ja.md](HANDBOOK.ja.md) と [CODE-AND-DATA.ja.md](CODE-AND-DATA.ja.md) にあります。第 4 節と第 5 節は 2026 年 11 月の変更に合わせて更新していません。
+
 ## 1. 何か、何かではないか
 
 Athena はローカルで動く防御ボットと、一つの憲法を共有する二十二の防御モジュールです。会話は `/`、台帳とモジュールは `/os` です。
@@ -30,8 +32,8 @@ Athena が取る席は反対側です。
 
 ```bash
 npm install
-npx prisma migrate dev --name init --skip-seed
-npx next dev -p 3030
+npm run setup
+npm run dev
 ```
 
 デスクトップ:
