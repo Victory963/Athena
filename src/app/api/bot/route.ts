@@ -51,6 +51,7 @@ import {
   decideBreakers,
   expireBreakerRules,
   holdOutbound,
+  isQuiet,
   noteBaseline,
   outboundHeld,
   readLocalBreaker,
@@ -421,15 +422,17 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
   if (state.killSwitch) {
     // The kill switch stops Athena from acting, not from telling. Each finding is said once, with no
     // cut, and stays unclaimed for after the release. "Said once" is kept on disk, under a mark of
-    // its own, so a restart does not say it again.
+    // its own, so a restart does not say it again. What was cut and said before the switch was
+    // pressed is still in its quiet period and is left alone: saying it again here would promise a
+    // cut after the release that has already been made.
     const fresh: Trip[] = [];
-    for (const trip of trips) if (await claimBreaker(`told:${tripKey(trip)}`)) fresh.push(trip);
+    for (const trip of trips) if (!(await isQuiet(tripKey(trip))) && (await claimBreaker(`told:${tripKey(trip)}`))) fresh.push(trip);
     const pending: { decision: BreakerDecision; tripped: Trip[] | null }[] = [];
     const first = fresh.length ? canaryDecision(canary, fresh, own) : null;
     if (first) pending.push({ decision: first, tripped: fresh });
     for (const decision of others) {
       if (pending.length >= FINDINGS_PER_READING) break;
-      if (await claimBreaker(`told:${decision.signature}`)) pending.push({ decision, tripped: null });
+      if (!(await isQuiet(decision.signature)) && (await claimBreaker(`told:${decision.signature}`))) pending.push({ decision, tripped: null });
     }
     for (const { decision, tripped } of pending) {
       const later = tripped ? "松开杀开关以后，这些文件还是这样的话，我会再说一次并落刀。" : "松开杀开关以后它还在的话，我会再说一次并落刀。";

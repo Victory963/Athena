@@ -358,6 +358,17 @@ export async function claimBreaker(signature: string, now = Date.now()): Promise
 }
 
 /**
+ * Whether a finding is in its quiet period: it was taken, acted on and said. Read only, nothing is
+ * claimed. The reading made under the kill switch asks this, so that what was already handled before
+ * the switch was pressed is not said a second time as if it were still waiting.
+ */
+export async function isQuiet(signature: string, now = Date.now()): Promise<boolean> {
+  if (now < (seenAt.get(signature) ?? 0)) return true;
+  const rows = await readSeen(path.join(path.dirname(baselinePath()), "breaker-seen.json"), now);
+  return rows.some((row) => row.sig === signature && row.until > now);
+}
+
+/**
  * Give a claim back: the finding was taken but then not acted on (the kill switch was pressed in
  * between). It stays unannounced, so the reading after the release takes it again.
  */

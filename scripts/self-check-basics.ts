@@ -22,7 +22,7 @@ import { dropNotices, findingSig, overflowId, peekNotices, queueNotice, speakNot
 import { daysBetween, gradePatch, notePending, parseAptUpgradable, parseAutoUpgrades, parseDpkgLastChange, parseWindowsPatch, type PatchReading } from "../src/lib/os/basics/patch";
 import { gradeRemoteLogin, parseSshd, parseSshdFiles, readRemoteLogin, readSshd } from "../src/lib/os/basics/remote-login";
 import { cutoff, pruneExpired, readRetention, retentionDays } from "../src/lib/os/basics/retention";
-import { claimBreaker, decideBreakers, firstUnclaimed, seenSignatures, unclaimBreaker } from "../src/lib/os/local-breaker";
+import { claimBreaker, decideBreakers, firstUnclaimed, isQuiet, seenSignatures, unclaimBreaker } from "../src/lib/os/local-breaker";
 import { matchSymptom } from "../src/lib/os/triage";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -693,6 +693,13 @@ export async function checkBasics(live: PrismaClient) {
       must((await claimBreaker("task:Updater", t + 62_000)) === true, "还回去之后可以再认领");
       // 杀开关按着时「说过一次」记在盘上，和认领分开记
       must((await claimBreaker("told:task:Updater", t)) === true && (await claimBreaker("told:task:Updater", t + 1000)) === false && (await claimBreaker("told:logon:203.0.113.9", t)) === true && (await claimBreaker("told:logon:203.0.113.9", t + 31 * 60_000)) === true, "说过一次的不再说；登录失败那一类半小时后可以再说");
+      // 按下杀开关之前已经落过刀的发现还在静默期里：按着的时候不再当成「等着的」说一遍
+      must((await claimBreaker("canary:aaaa", t)) === true && (await isQuiet("canary:aaaa", t + 60_000)) === true, "落过刀的发现在静默期内读得出「已经处理过」");
+      must((await isQuiet("canary:bbbb", t)) === false && (await claimBreaker("canary:bbbb", t)) === true, "只是问一句不算认领，问完还能认领");
+      must((await isQuiet("canary:aaaa", t + 13 * 3_600_000)) === false, "静默期过了就不算处理过，会再报");
+      must((await claimBreaker("told:canary:cccc", t)) === true && (await isQuiet("canary:cccc", t + 1000)) === false, "按着杀开关时只说过一次的，不算处理过，松开以后照样落刀");
+      await unclaimBreaker("canary:bbbb", t + 2000);
+      must((await isQuiet("canary:bbbb", t + 3000)) === false, "还回去的认领不算处理过");
     } finally {
       if (savedEnv.XDG_STATE_HOME === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = savedEnv.XDG_STATE_HOME;
