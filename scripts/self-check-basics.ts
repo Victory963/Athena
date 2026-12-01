@@ -615,50 +615,52 @@ export async function checkBasics(live: PrismaClient) {
     const state5b = path.join(tmp, "state5b");
     const record5b = path.join(state5b, "canary.json");
     await mkdir(state5b, { recursive: true });
-    // （等待的上限在这里设成 1.5 秒，好让自检不用真等五秒；规则是同一条。两个场景各用各的锁，一起跑）
+    // 等待用自检自己的钟来量：每个写的人把钟拨快 300 毫秒，上限是 1500。机器卡不卡住，结果都一样
     const record5c = path.join(tmp, "state5c", "canary.json");
     await mkdir(path.dirname(record5c), { recursive: true });
-    const queueOnce = () =>
-      Promise.allSettled(
-        Array.from({ length: 10 }, (_, index) =>
-          withCanaryLock(
-            record5b,
-            async () => {
-              await pause(200);
-              return index;
-            },
-            1500,
-          ),
+    let lockTicks = 0;
+    const lockClock = () => lockTicks;
+    const lockQueue = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, index) =>
+        withCanaryLock(
+          record5b,
+          async () => {
+            lockTicks += 300;
+            await pause(5);
+            return index;
+          },
+          1500,
+          lockClock,
         ),
-      );
-    // The holder lets go only after the one behind it has given up or been served, so no stall can decide the outcome.
-    const stuckOnce = async () => {
-      let entered = () => {};
-      let letGo = () => {};
-      const inside = new Promise<void>((resolve) => (entered = resolve));
-      const until = new Promise<void>((resolve) => (letGo = resolve));
-      const holder = withCanaryLock(
-        record5c,
-        async () => {
-          entered();
-          await until;
-        },
-        1500,
-      );
-      await inside;
-      const behind = await withCanaryLock(record5c, async () => "served", 1500).catch(() => "gave up");
-      letGo();
-      await holder;
-      return behind;
-    };
-    const both5 = await Promise.all([queueOnce(), stuckOnce()]);
-    let queued = both5[0];
-    const stuck = both5[1];
-    // 等锁是真实时间的事：整台机器卡住一两秒的时候（刚切换过提交就会），再试一次
-    if (!queued.every((item) => item.status === "fulfilled")) queued = await queueOnce();
-    must(queued.every((item) => item.status === "fulfilled") && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "十个各写 0.2 秒的人排队（合起来超过等待上限）：每个都等得到，锁用完就删");
-    // 同一个人占着锁不放：等到上限就放弃，不会一直等
-    must(stuck === "gave up" && !(await readdir(path.dirname(record5c))).some((name) => name.endsWith(".lock")), "同一个人占着锁超过上限：后来的人放弃并报「被占用」");
+      ),
+    );
+    must(lockQueue.every((item) => item.status === "fulfilled") && lockTicks === 3000 && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "十个人排队，合起来超过等待上限：每个都等得到，锁用完就删");
+    // 同一个人占着锁不放：等到上限就放弃，不会一直等。占着的人等后面那个有了结果才放手
+    let lockEntered = () => {};
+    let lockLetGo = () => {};
+    const lockInside = new Promise<void>((resolve) => (lockEntered = resolve));
+    const lockUntil = new Promise<void>((resolve) => (lockLetGo = resolve));
+    const lockHolder = withCanaryLock(
+      record5c,
+      async () => {
+        lockEntered();
+        await lockUntil;
+      },
+      1500,
+      lockClock,
+    );
+    await lockInside;
+    let lateOutcome: string | null = null;
+    const lateWriter = withCanaryLock(record5c, async () => "served", 1500, lockClock)
+      .catch(() => "gave up")
+      .then((outcome) => (lateOutcome = outcome));
+    for (let round = 0; lateOutcome === null && round < 3000; round += 1) {
+      lockTicks += 2000;
+      await pause(10);
+    }
+    lockLetGo();
+    await Promise.all([lockHolder, lateWriter]);
+    must(lateOutcome === "gave up" && !(await readdir(path.dirname(record5c))).some((name) => name.endsWith(".lock")), "同一个人占着锁超过上限：后来的人放弃并报「被占用」");
     // 诱饵文件的名字上被人放了一个链接：不顺着链接去读别的文件
     if (process.platform !== "win32") {
       const linked = path.join(docs5, CANARY_NAMES[0]);

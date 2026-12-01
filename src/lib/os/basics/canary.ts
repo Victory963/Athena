@@ -137,7 +137,7 @@ async function saveCanaries(stateFile: string, state: CanaryState) {
 const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 5_000;
 
-async function withLock<T>(stateFile: string, work: () => Promise<T>, waitMs = LOCK_WAIT_MS): Promise<T> {
+async function withLock<T>(stateFile: string, work: () => Promise<T>, waitMs = LOCK_WAIT_MS, clock: () => number = Date.now): Promise<T> {
   const lock = `${stateFile}.lock`;
   // What this holder wrote into the lock. Two waiters can both find a lock stale and both remove it;
   // the one whose mark is no longer in the file a moment later knows it lost and waits again.
@@ -148,7 +148,8 @@ async function withLock<T>(stateFile: string, work: () => Promise<T>, waitMs = L
       () => false,
     );
   await mkdir(path.dirname(stateFile), { recursive: true });
-  let deadline = Date.now() + waitMs;
+  // `clock` measures the wait. The self-check passes its own, so that a stall of the machine cannot decide a test.
+  let deadline = clock() + waitMs;
   let lastHolder = "";
   for (;;) {
     let tookOver = false;
@@ -167,9 +168,9 @@ async function withLock<T>(stateFile: string, work: () => Promise<T>, waitMs = L
         const holder = await readFile(lock, "utf8").catch(() => "");
         if (holder !== lastHolder) {
           lastHolder = holder;
-          deadline = Date.now() + waitMs;
+          deadline = clock() + waitMs;
         }
-        if (Date.now() > deadline) throw new Error("the canary record is in use by another process");
+        if (clock() > deadline) throw new Error("the canary record is in use by another process");
         await new Promise((resolve) => setTimeout(resolve, 40));
       }
       continue;
@@ -177,7 +178,7 @@ async function withLock<T>(stateFile: string, work: () => Promise<T>, waitMs = L
     // Settle: if another waiter removed this lock as "stale" in the same instant, its own mark is there now.
     await new Promise((resolve) => setTimeout(resolve, 15));
     if (await held()) break;
-    if (Date.now() > deadline) throw new Error("the canary record is in use by another process");
+    if (clock() > deadline) throw new Error("the canary record is in use by another process");
   }
   try {
     return await work();
@@ -186,7 +187,7 @@ async function withLock<T>(stateFile: string, work: () => Promise<T>, waitMs = L
   }
 }
 
-/** The same lock, for the self-check, which drives it with slow writers and a shorter wait. */
+/** The same lock, for the self-check, which drives it with slow writers, a shorter wait and a clock of its own. */
 export const withCanaryLock = withLock;
 
 /** Entries of the owner's list that are not absolute paths ("~/Documents", "Documents"). They are not used, and the check says so. */
