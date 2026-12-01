@@ -1014,6 +1014,49 @@ export async function checkBasics(live: PrismaClient) {
     for (const text of ["有人在删我的文件，现在还在删", "服务器上的文件后缀全都变了", "备份文件夹里的东西全没了", "好几台机器同时弹出勒索信", "刚发现备份被加密了", "All my files have been encrypted and there's a ransom note", "Something is deleting my backups right now", "Someone modified my canary file, it wasn't me", "My canary file's contents changed overnight", "バックアップが勝手に削除されています", "カナリアファイルが書き換えられました、私ではありません"]) {
       must(matchSymptom(text)?.tier === "confirm" && intent(text).kind !== "duel", `着急时的说法：认得出，先问一句：${text}`);
     }
+    // 第三套盲测漏掉的说法，补进「只问不动」的词表：认得出、先问一句，没有一句直接落刀
+    for (const text of [
+      "我桌面上的文档全变成 .locked 后缀了，打不开，刚才还好好的",
+      "桌面上的文件全变成 .enc 后缀了，一个都打不开",
+      "麻烦看一下，我共享盘上的合同扫描件好像被批量加密了，双击都是乱码，现在很着急",
+      "NAS 上的扫描件被批量加密了，打不开",
+      "我看到本机下载目录一堆文件几秒钟内被重命名了，而且还在继续，是不是中招了",
+      "下载目录里一大堆图片几秒内全被改名了，还在继续",
+      "canary file 那个假的财务表格内容被动过了，我自己没打开过。",
+      "canary 文件被人改过了",
+      "诱饵表格内容变了，不是我改的",
+      "我的几个账号（GitHub、云服务器、域名）刚才同一时间都被人改了密码，不是我操作的",
+      "我的邮箱、网盘和博客后台同时都提示异常登录，几分钟之内全发生了，怎么回事？",
+      "My site, my mail server and my VPN all started throwing errors at the exact same minute, and I see logins I don't recognise on each.",
+      "My blog, my NAS and my router all show logins I don't recognise at the same time",
+    ]) {
+      const hit = matchSymptom(text);
+      must(hit?.tier === "confirm" && hit.ask === "report" && intent(text).kind === "talk", `没见过的说法也认得出，先问一句：${text}`);
+    }
+    // 同样的词，说的不是出事：不问，也不落刀
+    for (const text of [
+      "我把桌面上的文档全变成 pdf 后缀了",
+      "扫描件我都批量加密存好了",
+      "视频全变成 mp4 格式了，是我转的",
+      "一堆照片要整理",
+      "canary file 没被动过",
+      "Chrome Canary 文件夹被删了",
+      "Canary 文件夹被我删了",
+      "我的邮箱、网盘和博客同时都开启了异常登录提醒",
+      "我同时改了 GitHub、云服务器和域名的密码",
+      "几个账号的密码是我同一时间改的",
+      "我们几个账号同时改了密码",
+      "My site, my mail server and my VPN all got new certificates at the same time",
+      "I logged into my site, my mail server and my VPN at the same time",
+    ]) {
+      must(matchSymptom(text) === null && intent(text).kind === "talk", `同样的词，说的不是出事：${text}`);
+    }
+    must(intent("异常登录是什么意思？").kind === "status" && intent("我的邮箱、网盘和博客后台同时都提示异常登录了吗？").kind === "status", "只是在问现状的话，照旧用读数回答");
+    must(intent("帮我把基本功过一遍").kind === "basics" && intent("基本功").kind === "basics" && intent("把补丁情况过一遍").only === "patch", "「基本功」是体检的简称，「过一遍」是要读数");
+    for (const text of ["体检过了", "我基本功不行", "练基本功", "基本功很重要", "帮我把这件外套的肘部打个补丁,有什么好办法吗", "帮我给牛仔裤打个补丁吗"]) {
+      must(intent(text).kind === "talk", `说的不是这台电脑的体检：${text}`);
+    }
+    must(intent("这台服务器补丁打了吗").only === "patch" && intent("布置了诱饵文件吗").only === "canary", "新加的衣物词不挡正常的问法");
     const typedAsk = speakSuggestion({ reading: "诱饵文件被改写、删除或改名", outcome: "隔离受损域", quote: "", by: "report" }).text;
     must(/打字告诉我的/.test(typedAsk) && !/自己安排/.test(typedAsk) && /回「确认」/.test(typedAsk) && /自己安排/.test(speakSuggestion({ reading: "x", outcome: "y", quote: "", by: "rule" }).text), "打字报告的那句问话，不说「像你们自己安排的事」");
     must(matchSymptom("诱饵文件被人改过了")?.ask === "report" && matchSymptom("文件服务器要迁移，周末会批量重命名一批目录")?.ask === "routine", "两种「先问一句」分得清：只问不动的规则，和听起来像自己安排的事");
