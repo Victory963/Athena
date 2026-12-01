@@ -92,8 +92,11 @@ function extractIndicators(lines: string[], defanged: Set<string>): Indicator[] 
   let agentWindow = 0;
   for (const raw of lines) {
     const line = refang(raw);
-    if (/user[- ]?agents?|用户代理|\bUA\b|ユーザーエージェント/i.test(line)) agentWindow = 9;
+    const saysAgent = /user[- ]?agents?|用户代理|\bUA\b|ユーザーエージェント/i.test(line);
+    if (saysAgent) agentWindow = 9;
     else if (agentWindow > 0) agentWindow -= 1;
+    // Below the heading only cells and list items count, not a sentence that happens to follow the table.
+    const agentLine = saysAgent || (agentWindow > 0 && (/^\s*[|*\-•]/.test(line) || line.trim().length <= 60));
     for (const hit of line.matchAll(/\bCVE-\d{4}-\d{4,7}\b/gi)) found.push({ kind: "cve", value: hit[0].toUpperCase() });
     for (const hit of line.matchAll(/\b[a-f0-9]{64}\b/gi)) found.push({ kind: "sha256", value: hit[0].toLowerCase() });
     for (const hit of line.matchAll(/(?<![a-f0-9])[a-f0-9]{40}(?![a-f0-9])/gi)) found.push({ kind: "sha1", value: hit[0].toLowerCase() });
@@ -118,7 +121,7 @@ function extractIndicators(lines: string[], defanged: Set<string>): Indicator[] 
     }
     // A user agent is taken only where the report says it is one, or where it is written with the
     // "any version" star that nothing but a user-agent pattern carries ("artex-enrich/*").
-    if (agentWindow > 0) {
+    if (agentLine) {
       for (const hit of line.matchAll(/(?<![\w/.-])[A-Za-z][\w.-]{1,40}\/(?:\*|\d[\w.]{0,12})(?![\w/])/g)) found.push({ kind: "user-agent", value: hit[0] });
     } else {
       for (const hit of line.matchAll(/(?<![\w/.*-])[A-Za-z][\w.-]{2,40}\/\*(?![\w/*])/g)) found.push({ kind: "user-agent", value: hit[0] });
