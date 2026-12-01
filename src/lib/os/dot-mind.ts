@@ -313,6 +313,8 @@ const NOT_A_COMMAND =
 /** An order taken back in the same breath: "按下杀开关，算了". */
 const RETRACTS_PRESS = /算了|不用了|取消|等等|等一下|等会|别按|不按|\bnever ?mind\b|\bcancel\b|\bhold on\b|\bscratch that\b/i;
 const RETRACTS_RELEASE = /算了|不用了|取消|等等|等一下|等会|别松|不松|他说|她说|他们说|有人说|的原话|\bnever ?mind\b|\bcancel\b|\bwait\b|\bhold on\b|\bscratch that\b|\bnot yet\b|\b(?:he|she|they|someone) (?:said|typed|wrote)\b/i;
+/** After an order to release, the rest speaks of pressing again ("松开杀开关，再按下"). What is wanted in the end is a pressed switch, so the line is not a plain release. */
+const PRESSES_AGAIN = /按下|按住|按回|按上|再按|重新按|\b(?:press|hit|engage|re-?engage|activate|trigger|flip)\b|\b(?:turn|switch|put) (?:it )?(?:back )?on\b|\bback on\b/i;
 /** "Don't press": the negation stands right in front of the verb. "别等了按下杀开关" negates the waiting, not the press. */
 const NEGATES_PRESS =
   /(?:别|不要|不用|不必|不能|不许|不可|勿|先不|暂时不|暂不|先别|千万别)(?:急着|马上|立刻|现在|再|去|乱)? ?(?:按下|按住|按|开启|启用|打开|触发|碰|动)(?:这个|那个)?杀开关|(?:别|不要|不用|不必|不能|不许|勿|先别|千万别)把杀开关|\b(?:don'?t|do not|never|not|no need to|shouldn'?t|must not|mustn'?t)\s+(?!hesitate|wait|delay)(?:\w+\s+){0,2}(?:press|hit|engage|activate|trigger|flip|touch)\b/i;
@@ -339,7 +341,7 @@ function killClauses(text: string): string[] {
 /**
  * The line is an order to release, and nothing else. In front of the release words only a polite
  * or hurrying lead-in; after them only a closing word; and whatever follows as a separate part
- * must not ask, negate, suppose, take the order back or name the switch again. So "Do not, under
+ * must not ask, negate, suppose, take the order back, name the switch again or speak of pressing. So "Do not, under
  * any circumstances, release the kill switch", "松开杀开关太早了", "恢复运行前请先检查备份" and
  * "松开杀开关，安全吗" release nothing: they are answered with the state.
  */
@@ -351,7 +353,7 @@ function ordersRelease(text: string): boolean {
   // "可以松开杀开关了" says it is time; "松开杀开关了" on its own says it was done.
   if (hit.groups.done && !/可以|you can/i.test(hit.groups.lead ?? "")) return false;
   const rest = (hit.groups.rest ?? "").trim();
-  return !rest || !(NOT_A_COMMAND.test(rest) || RETRACTS_RELEASE.test(rest) || KILL_ANY.test(rest));
+  return !rest || !(NOT_A_COMMAND.test(rest) || RETRACTS_RELEASE.test(rest) || KILL_ANY.test(rest) || PRESSES_AGAIN.test(rest));
 }
 
 /**

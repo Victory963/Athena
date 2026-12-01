@@ -953,7 +953,7 @@ export async function checkBasics(live: PrismaClient) {
     must(press("赶紧按下杀开关，是不是被入侵了？").on === true && press("按下杀开关，我们好像被入侵了").on === true, "明说按下杀开关：先按，不拿后半句去落刀");
     must((intent("跑一下通行密钥，再看看补丁情况") as { slug?: string }).slug === "passkey-factory" && intent("演示一下，补丁情况").kind === "tick" && intent("跑一个，补丁情况").kind === "tick", "短句里带着体检项的名字，也不能把明说的运行和节拍挤掉");
     // 第三轮核查：松开要整句都是一句松开的命令
-    for (const text of ["Do not, under any circumstances, release the kill switch", "Never, ever, release the kill switch", "When I say so, release the kill switch", "不行，松开杀开关太危险了", "松开杀开关太早了，再等等", "松开杀开关有风险", "恢复运行前请先检查备份", "release the kill switch later", "恢复运行需要多久", "恢复运行的步骤", "恢复运行环境失败", "松开杀开关，安全吗", "「松开杀开关」，他说", "松开杀开关，然后呢", "松开杀开关被我否决了", "做个体检，再松开杀开关", "看完日志了，现在松开杀开关"]) {
+    for (const text of ["Do not, under any circumstances, release the kill switch", "Never, ever, release the kill switch", "When I say so, release the kill switch", "不行，松开杀开关太危险了", "松开杀开关太早了，再等等", "松开杀开关有风险", "恢复运行前请先检查备份", "release the kill switch later", "恢复运行需要多久", "恢复运行的步骤", "恢复运行环境失败", "松开杀开关，安全吗", "「松开杀开关」，他说", "松开杀开关，然后呢", "松开杀开关被我否决了", "做个体检，再松开杀开关", "看完日志了，现在松开杀开关", "松开杀开关，再按下", "松开杀开关然后重新按上", "松开杀开关，然后马上按回去", "release the kill switch and then press it again", "release the kill switch, then turn it back on"]) {
       must(press(text).on !== false, `不是一句松开的命令：${text}`);
     }
     for (const text of ["立刻松开杀开关", "马上松开杀开关", "可以松开杀开关了", "You can release the kill switch now", "没事了松开杀开关", "好了，恢复运行", "确认松开杀开关", "帮我把杀开关松开", "release the kill switch please", "松开杀开关，再看看补丁"]) {
