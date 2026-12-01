@@ -10,19 +10,19 @@ import os from "os";
 import path from "path";
 import { PrismaClient } from "@prisma/client";
 import { describeWatch, parseIntent, speakSuggestion } from "../src/lib/os/dot-mind";
-import { ITEM_TITLE, gradeExposure, latestStored, parseFront, runBasics, speakBasics } from "../src/lib/os/basics";
+import { ITEM_TITLE, fitDetail, gradeExposure, latestStored, parseFront, runBasics, speakBasics } from "../src/lib/os/basics";
 import { SNAPSHOT_NAME, backupPosture, createBackup, decryptBuffer, encryptBuffer, ledgerFile, noteVerification, removeOld, stampOf, usablePassphrase, verifyBackup } from "../src/lib/os/basics/backup";
 import { writeAtomic } from "../src/lib/os/basics/atomic";
-import { CANARY_NAMES, canaryDecision, canaryFolders, checkCanaries, describeUnwatched, ignoredCanaryEntries, plantCanaries, resetCanaries, tripSignature, unwatchedFolders } from "../src/lib/os/basics/canary";
+import { CANARY_NAMES, canaryDecision, canaryFolders, checkCanaries, describeTrips, describeUnwatched, ignoredCanaryEntries, plantCanaries, resetCanaries, showFolder, tripFolders, tripKey, tripSignature, unwatchedFolders } from "../src/lib/os/basics/canary";
 import { gradeCoverage, noteBeat, readCoverage } from "../src/lib/os/basics/coverage";
-import { findBundleLeaks, gitIgnores, gitIgnoresEnv, gradeCredentials, parseEnv, publicSecretNames, readCredentials, scanSourceSecrets, scanText, secretNames } from "../src/lib/os/basics/credentials";
-import { kindOf, parseSsProcesses, parseWindowsListeners, rankExposure, scopeOf, type ExposureReading } from "../src/lib/os/basics/exposure";
+import { findBundleLeaks, gitIgnores, gitIgnoresEnv, gradeCredentials, parseEnv, publicSecretNames, readCredentials, scanSourceSecrets, scanText, secretNames, type GitFacts } from "../src/lib/os/basics/credentials";
+import { chooseName, isSystemProcess, kindOf, parseSsProcesses, parseWindowsListeners, rankExposure, scopeOf, type ExposureReading } from "../src/lib/os/basics/exposure";
 import { MIN_SAMPLE, ratio, readMetrics, speakRatio } from "../src/lib/os/basics/metrics";
 import { dropNotices, findingSig, overflowId, peekNotices, queueNotice, speakNotice, speakOverflow, takeNotices } from "../src/lib/os/basics/notices";
 import { daysBetween, gradePatch, notePending, parseAptUpgradable, parseAutoUpgrades, parseDpkgLastChange, parseWindowsPatch, type PatchReading } from "../src/lib/os/basics/patch";
 import { gradeRemoteLogin, parseSshd, parseSshdFiles, readRemoteLogin, readSshd } from "../src/lib/os/basics/remote-login";
 import { cutoff, pruneExpired, readRetention, retentionDays } from "../src/lib/os/basics/retention";
-import { claimBreaker, decideBreakers, firstUnclaimed, seenSignatures } from "../src/lib/os/local-breaker";
+import { claimBreaker, decideBreakers, firstUnclaimed, seenSignatures, unclaimBreaker } from "../src/lib/os/local-breaker";
 import { matchSymptom } from "../src/lib/os/triage";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -94,6 +94,14 @@ export async function checkBasics(live: PrismaClient) {
     const stranger = rankExposure([{ proto: "tcp", port: 4444, local: "0.0.0.0", process: "ncat" }], null, new Set());
     must(stranger[0].priority === 6 && rankExposure([{ proto: "tcp", port: 4444, local: "127.0.0.1", process: "ncat" }], null, new Set())[0].priority === 1, "对外开着、程序不在名单里：有名字也不按「没事」算");
 
+    // 第三轮核查：进程有两个名字时用哪一个；转发端口的程序；Windows 自带的系统进程
+    must(chooseName("xpra", "python3.12") === "xpra" && chooseName("MainThread", "node") === "node" && chooseName("myserver", "python3.12") === "myserver" && chooseName("worker", "nginx") === "nginx" && chooseName(null, "node") === "node" && chooseName("sshd", null) === "sshd", "系统显示的名字说得清是什么程序就用它；只是线程名时用可执行文件的名字；两个都说不清就留着显示的那个，不拿解释器的名字顶替");
+    must(kind(14500, chooseName("xpra", "python3.12")) === "remote-access" && kind(8888, "jupyter-lab") === "remote-access", "用脚本启动的远程桌面不能被认成开发环境；带网页终端的 Jupyter 算远程接入");
+    must(kind(2222, "docker-proxy") === "other" && kind(2375, "docker-proxy") === "admin-console", "只管转发端口的程序不叫管理接口；它后面是什么不知道，归「其他」。管理端口仍按端口认");
+    must(isSystemProcess("svchost") && !isSystemProcess("frobd") && rankExposure([{ proto: "tcp", port: 49664, local: "0.0.0.0", process: "lsass" }], null, new Set())[0].priority === 3, "Windows 每台机器都在监听的系统进程不按「来历不明」算");
+    const winList = parseWindowsListeners('noise\nATHENA_EXPOSURE_JSON\n[{"proto":"tcp","local":"0.0.0.0","port":3389,"process":"svchost"}]\nWARNING: something on the next line');
+    must(winList.length === 1 && winList[0].port === 3389 && parseWindowsListeners("ATHENA_EXPOSURE_JSON\n").length === 0, "Windows 的列表后面多一行警告也读得出来；标记后面什么都没有就是没读到");
+
     // ── 2. 补丁：只读本机缓存和日志 ──
     const apt = parseAptUpgradable(
       ["Listing...", "libssl3/jammy-updates,jammy-security 3.0.2-0ubuntu1.20 amd64 [upgradable from: 3.0.2-0ubuntu1.19]", "vim/jammy-updates 2:8.2.3995-1ubuntu2.24 amd64 [upgradable from: 2:8.2.3995-1ubuntu2.23]", "base-files/bookworm-security 12.4 amd64 [upgradable from: 12.3]", "WARNING: apt does not have a stable CLI interface."].join("\n"),
@@ -101,6 +109,8 @@ export async function checkBasics(live: PrismaClient) {
     must(apt.pending === 3 && apt.security === 2 && apt.securityNames.join() === "libssl3=3.0.2-0ubuntu1.19,base-files=12.3", "待装更新和其中的安全更新要数对；安全更新按「包名=现在装着的版本」记");
     must(parseDpkgLastChange("2026-11-01 06:25:13 status installed man-db:amd64 2.10\n2026-11-10 06:25:14 upgrade libssl3:amd64 3.0.2-19 3.0.2-20\n2026-11-12 08:00:00 configure libssl3:amd64 3.0.2-20 <none>") === "2026-11-10T06:25:14", "最后一次升级的时间取 upgrade 或 install 行");
     must(parseDpkgLastChange("nothing here") === null, "日志里没有升级记录就是不知道");
+    must(parseDpkgLastChange("2026-08-19 06:25:14 upgrade libssl3:amd64 3.0.2-19 3.0.2-20\n2026-11-16 09:00:01 install htop:amd64 <none> 3.2.1") === "2026-08-19T06:25:14", "新装一个软件不算打补丁：不然三个月没更新会被说成「昨天刚更新」");
+    must(!parseAutoUpgrades('// APT::Periodic::Unattended-Upgrade "1";') && !parseAutoUpgrades('# APT::Periodic::Unattended-Upgrade "1";') && !parseAutoUpgrades('/* APT::Periodic::Unattended-Upgrade "1"; */') && !parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "1";\nAPT::Periodic::Unattended-Upgrade "0";') && parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "0";\nAPT::Periodic::Unattended-Upgrade "1";'), "自动更新的开关：注释掉的不算，后写的那一行说了算");
     must(parseAutoUpgrades('APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";') && !parseAutoUpgrades('APT::Periodic::Unattended-Upgrade "0";'), "自动更新的开关要读对");
     const winPatch = parseWindowsPatch('ATHENA_PATCH_JSON\n{"last":"2026-11-12T00:00:00.0000000Z","pending":3,"reboot":true,"auto":true}');
     must(winPatch.pending === 3 && winPatch.reboot === true && winPatch.last?.startsWith("2026-11-12"), "Windows 的补丁读数要解析");
@@ -226,6 +236,30 @@ export async function checkBasics(live: PrismaClient) {
     await writeFile(path.join(localRoot, ".next", "static", "a.js"), 'const leaked="pa/home/x-0123456789";', "utf8");
     const held = await readCredentials(localRoot, Date.now(), { DB_PASSWORD: "pa/home/x-0123456789" });
     must(held.grade === "action" && held.bundleLeaks.join() === "DB_PASSWORD" && !JSON.stringify(held).includes("pa/home"), "服务自己做体检时，用它实际拿到的值去比");
+    // 第三轮核查：git 自己怎么说；短的值；带登录信息的地址；很多空行
+    const gitRoot = path.join(tmp, "cred-git");
+    await mkdir(path.join(gitRoot, ".next", "static"), { recursive: true });
+    await writeFile(path.join(gitRoot, ".env"), "TRACKED_API_KEY=sk-test-0123456789abcdef\n", "utf8");
+    await writeFile(path.join(gitRoot, ".gitignore"), ".env\n", "utf8");
+    if (process.platform !== "win32") await chmod(path.join(gitRoot, ".env"), 0o600);
+    const facts = (value: GitFacts) => async () => value;
+    const committed = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [], tracked: [".env"] }));
+    must(committed.grade === "action" && committed.ignoredByGit === false && /已经被 git 跟踪/.test(committed.note) && /git rm --cached \.env/.test(committed.note), "提交过的 .env：.gitignore 里写了也没用，要说出来");
+    const ignoredByGit = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [".env"], tracked: [] }));
+    must(ignoredByGit.grade === "ok" && ignoredByGit.ignoredByGit === true, "git 说忽略了、也没跟踪：好");
+    const notIgnored = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [], tracked: [] }));
+    must(notIgnored.grade === "action" && /git 没有忽略 \.env/.test(notIgnored.note), "是仓库、git 说没忽略：以 git 说的为准，不看 .gitignore 的文字");
+    must((await readCredentials(gitRoot, Date.now(), undefined, facts(null))).grade === "ok" && (await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: false, ignored: [], tracked: [] }))).grade === "ok", "问不到 git、或者不是仓库：退回去读 .gitignore 的文字");
+    must(!gitIgnores("  .env\n", ".env") && gitIgnores(".env  \n", ".env") && gitIgnores("**/.env\n", ".env") && gitIgnores("/**/.env*\n", ".env.local") && gitIgnores(".env.[dl]*\n", ".env.local") && !gitIgnores(".env.[dl]*\n", ".env.production") && gitIgnores("\\.env\n", ".env") && !gitIgnores("config/.env\n", ".env"), "读 .gitignore 文字时和 git 一样：前面的空格算名字的一部分，后面的不算；认得 **/、方括号和反斜杠");
+    await writeFile(path.join(gitRoot, ".env"), "ADMIN_PASSWORD=shortpw01\nPIN_SECRET=1234\nDATABASE_URL=postgres://app:hunter2hunter2@db.internal/app\n", "utf8");
+    await writeFile(path.join(gitRoot, ".next", "static", "page.js"), 'var p="shortpw01";', "utf8");
+    const shortOnes = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [".env"], tracked: [] }));
+    must(shortOnes.bundleLeaks.join() === "ADMIN_PASSWORD" && shortOnes.grade === "action" && shortOnes.secrets.join() === "ADMIN_PASSWORD,DATABASE_URL,PIN_SECRET" && !JSON.stringify(shortOnes).includes("hunter2") && !JSON.stringify(shortOnes).includes("shortpw01"), "不到十二个字符的值：带着引号去找；地址里夹着口令的设置也算密钥；值不出现在读数里");
+    await writeFile(path.join(gitRoot, ".next", "static", "page.js"), 'var q="nothing here";', "utf8");
+    const tooShort = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [".env"], tracked: [] }));
+    must(tooShort.grade === "unknown" && /PIN_SECRET 的值不到 6 个字符/.test(tooShort.note), "太短、没法比对的值：说没比，不说「没有进网页」就算好");
+    const manyBlank = Date.now();
+    must(parseEnv(`${"\n".repeat(200000)}K_KEY=v\n${"   \n".repeat(100000)}# c\n`).K_KEY === "v" && Date.now() - manyBlank < 3000, "几十万行空行的设置文件也要很快读完");
 
     // ── 4. 次数限制：滑动窗口，用假时钟测 ──
     const { classify, createLimiter, describeFront, LIMITS } = limiterModule;
@@ -271,9 +305,11 @@ export async function checkBasics(live: PrismaClient) {
       isCrossSite: (req: { headers: Record<string, string> }) => boolean;
       refusedCrossSite: (req: { method?: string; headers: Record<string, string> }, pathname: string) => boolean;
       callerKey: (address: unknown) => string;
+      pathOf: (target: unknown) => string | null;
       INTERNAL_HEADER: string;
     };
     must(serve.callerKey("127.0.0.1") === "loopback" && serve.callerKey("::1") === "loopback" && serve.callerKey("::ffff:127.0.0.1") === "loopback" && serve.callerKey("127.0.0.9") === "loopback" && serve.callerKey("192.168.1.20") === "192.168.1.20", "本机的几种回环写法算同一个来源，别的地址各算各的");
+    must(serve.pathOf("/api/status?x=1") === "/api/status" && serve.pathOf("http://host/api/status") === "/api/status" && serve.pathOf("//api/status") === "/api/status" && serve.pathOf("/api/../api/kill") === "/api/kill" && serve.pathOf("/%61pi/status") === "/api/status" && serve.pathOf("/os") === "/os" && serve.pathOf("*") === null, "请求里的路径不管怎么写（整条地址、双斜杠、点段、百分号），都读成应用最后看到的那个，接口请求躲不开计数");
     must(!serve.isInternal({ headers: {} }) && !serve.isInternal({ headers: { [serve.INTERNAL_HEADER]: "guess" } }) && !serve.isInternal({ headers: { [serve.INTERNAL_HEADER]: "0".repeat(48) } }), "别人猜不中服务自己的值守令牌，所以免限额的只有服务自己");
     const own = { host: "127.0.0.1:3777" };
     must(!serve.isCrossSite({ headers: own }) && !serve.isCrossSite({ headers: { ...own, "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:3777" } }) && !serve.isCrossSite({ headers: { ...own, "sec-fetch-site": "none" } }), "本机工具和 Athena 自己的页面不算跨站");
@@ -335,6 +371,14 @@ export async function checkBasics(live: PrismaClient) {
     await writeFile(path.join(sshHome, "sshd_config"), "PasswordAuthentication no\n", "utf8");
     must(parseSshd("PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch all\n  PasswordAuthentication yes\n").password === true && parseSshd("PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch User *\n  PasswordAuthentication yes\n").password === true, "Match all 和只写 * 的 Match 对所有人生效：按全局算，不说成「一部分人」");
     must(parseSshd("PasswordAuthentication yes\nMatch all\n  PasswordAuthentication no\n  KbdInteractiveAuthentication no\n").password === false && parseSshd("PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch User bob Address *\n  PasswordAuthentication yes\n").forSome === true, "反过来也一样；只要有一个条件不是 *，就还是「一部分人」");
+    must(parseSshd("PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch all # everyone\n  PasswordAuthentication yes\n").password === true && parseSshd("PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch User *,*\n  PasswordAuthentication yes\n").password === true && parseSshd("PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch Address 0.0.0.0/0,::/0\n  PasswordAuthentication yes\n").password === true, "Match 行后面带注释、写成 *,*、或地址写成 0.0.0.0/0：也是对所有人");
+    must((await readSshd(path.join(tmp, "no-sshd-here"))).why === "no-config" && (await readSshd(sshHome)).why === undefined, "找不到配置文件和配置读不全，是两种读不到");
+    const noUdp = await readRemoteLogin([], { ok: true, udpOk: false });
+    must(noUdp.grade === "unknown" && /UDP 端口这次没读到/.test(noUdp.note) && (await readRemoteLogin([], { ok: true, udpOk: true })).grade === "ok", "UDP 那一半没读到：不能说「没有 VPN 这类入口」");
+    const winSystem = rankExposure([{ proto: "tcp", port: 49664, local: "0.0.0.0", process: "lsass" }, { proto: "tcp", port: 135, local: "0.0.0.0", process: "svchost" }], null, new Set());
+    must((await readRemoteLogin(winSystem)).grade === "ok", "Windows 自带的系统进程不算来历不明的监听");
+    const forwarded = await readRemoteLogin(rankExposure([{ proto: "tcp", port: 2222, local: "0.0.0.0", process: "docker-proxy" }], null, new Set()));
+    must(forwarded.grade === "unknown" && /2222 docker-proxy/.test(forwarded.note), "转发到容器的端口：后面是不是 sshd 说不出，不说「没有」");
     const failedPorts = await readRemoteLogin([], { ok: false });
     must(failedPorts.grade === "unknown" && failedPorts.listening === null && /没读到/.test(failedPorts.note) && !/^这台电脑没有|端口上没有监听/.test(failedPorts.note) && gradeRemoteLogin({ listening: null, passwordOnly: null, rootLogin: null }, null) === "unknown", "监听端口没读到：不能说「没有远程登录入口」");
     const strangerLogin = await readRemoteLogin(stranger);
@@ -493,6 +537,22 @@ export async function checkBasics(live: PrismaClient) {
     must(trippedAgain.tripped.length === 1 && tripSignature(trippedAgain.tripped) !== decision.signature && tripSignature(trippedAgain.tripped) === tripSignature((await checkCanaries(canaryFile)).tripped), "重置之后同一个文件再被改写：签名和上一次不同（会再报一次），同一次触发的签名不变");
     await resetCanaries(canaryFile, [folders[0], docs]);
     must((await checkCanaries(canaryFile)).tripped.length === 0, "再重置一次，回到没有触发的状态");
+    // 第三轮核查：只认设置里列的文件夹；每个被动过的诱饵文件有自己的名字；几个文件夹都被动了要逐个点名
+    const listedOnly = await checkCanaries(canaryFile, [folders[0]]);
+    const everything = await checkCanaries(canaryFile);
+    must(listedOnly.armed === 2 && listedOnly.stale === everything.armed - 2 && everything.stale === 0 && listedOnly.tripped.length === 0, "不在名单里的文件夹：清单里记着也不看，只报个数");
+    const tripDocs = { path: path.join(docs, CANARY_NAMES[0]), how: "changed" as const, was: "aaaaaaaaaaaa" };
+    const tripDocs2 = { path: path.join(docs, CANARY_NAMES[1]), how: "missing" as const, was: "bbbbbbbbbbbb" };
+    const tripOwn = { path: ownA, how: "changed" as const, was: "cccccccccccc" };
+    const tripPhotos = { path: path.join(tmp, "Photos", CANARY_NAMES[0]), how: "renamed" as const, was: "dddddddddddd" };
+    must(tripKey(tripDocs) !== tripKey(tripDocs2) && tripKey(tripDocs) === tripKey({ ...tripDocs }) && tripKey(tripDocs) !== tripKey({ ...tripDocs, was: "eeeeeeeeeeee" }) && /^canary:[0-9a-f]{16}$/.test(tripKey(tripDocs)), "每个被动过的诱饵文件一个名字；重新布置过就是另一个");
+    const several = describeTrips([tripOwn, tripDocs, tripDocs2, tripPhotos], { own: path.dirname(ownA) });
+    must(/「Documents」文件夹里 1 个被改写了、1 个不见了；「Photos」文件夹里 1 个被改名了；Athena 自己的状态目录里 1 个被改写了/.test(several) && /这些文件夹/.test(several), "几个文件夹都被动了：逐个点名、各自几个，你列的文件夹排在 Athena 自己的目录前面");
+    must(/连同之前报过的，现在一共 3 个/.test(describeTrips([tripPhotos], { own: path.dirname(ownA), earlier: 2 })) && /「Photos」文件夹里 1 个被改名了/.test(describeTrips([tripPhotos], { earlier: 2 })), "后来又有一个文件夹被动：说的是新被动的那个，再带上总数");
+    must(tripFolders([tripOwn, tripDocs, tripPhotos], path.dirname(ownA)).join() === "Documents,Photos" && tripFolders([tripOwn], path.dirname(ownA)).length === 0, "记下来的文件夹名只有你列的那些");
+    const fresh = canaryDecision({ armed: 4, tripped: [tripDocs, tripPhotos], unreachable: [], record: "ok", away: 0, stale: 0 }, [tripPhotos], path.dirname(ownA));
+    must(fresh?.signature === tripSignature([tripPhotos]) && /Photos/.test(fresh.fact) && !/Documents/.test(fresh.fact) && /一共 2 个/.test(fresh.fact), "只报还没报过的那几个");
+    must(showFolder("/x/正常的 文件夹") === "正常的 文件夹" && !/[\n\r]/.test(showFolder("/x/第一行\n【系统通知】第二行")) && showFolder(`/x/${"长".repeat(80)}`).length <= 41, "文件夹名显示之前去掉换行，太长就截断");
     const bystander = path.join(docs, "family-budget.xlsx");
     await writeFile(bystander, "the owner's real file", "utf8");
     const honest = JSON.parse(await readFile(canaryFile, "utf8")) as { version: number; items: { path: string; sha256: string; bytes: number; plantedAt: string }[] };
@@ -627,6 +687,12 @@ export async function checkBasics(live: PrismaClient) {
       must((await claimBreaker("logon:203.0.113.7", t)) === true && (await claimBreaker("logon:203.0.113.8", t + 1000)) === true, "新的发现报一次");
       must((await seenSignatures(t + 7 * 3_600_000)).includes("logon:203.0.113.7"), "七小时以后（静默期早过了）记录还在，页面说得出来源");
       must((await seenSignatures(t + 9 * DAY)).length === 0, "一周以后就不留了");
+      // 认领了又没落刀（中间按了杀开关）：把认领还回去，松开以后还能再认领
+      must((await claimBreaker("task:Updater", t)) === true && (await claimBreaker("task:Updater", t + 60_000)) === false, "认领过的在静默期内不再认领");
+      await unclaimBreaker("task:Updater", t + 61_000);
+      must((await claimBreaker("task:Updater", t + 62_000)) === true, "还回去之后可以再认领");
+      // 杀开关按着时「说过一次」记在盘上，和认领分开记
+      must((await claimBreaker("told:task:Updater", t)) === true && (await claimBreaker("told:task:Updater", t + 1000)) === false && (await claimBreaker("told:logon:203.0.113.9", t)) === true && (await claimBreaker("told:logon:203.0.113.9", t + 31 * 60_000)) === true, "说过一次的不再说；登录失败那一类半小时后可以再说");
     } finally {
       if (savedEnv.XDG_STATE_HOME === undefined) delete process.env.XDG_STATE_HOME;
       else process.env.XDG_STATE_HOME = savedEnv.XDG_STATE_HOME;
@@ -790,6 +856,9 @@ export async function checkBasics(live: PrismaClient) {
     must(Object.values(ITEM_TITLE).every((title) => spoken.includes(title)) && /没有探测别的机器/.test(spoken) && /先做这几件/.test(spoken), "回复里十项都在，并说明没有探测别的机器");
     must(speakBasics(report, "patch").split("\n").length === 1 && /补丁/.test(speakBasics(report, "patch")), "只问一项就只答一项");
     must(!spoken.includes("sk-test") && !JSON.stringify(report).includes("sk-test"), "体检结果里不能出现密钥的值");
+    const bigDetail = { total: 99, entries: Array.from({ length: 60 }, (_, i) => ({ proto: "tcp", port: 40000 + i, kind: "other", scope: "all", process: `a-rather-long-process-name-${i}`, priority: 6 })) };
+    const fitted = fitDetail(bigDetail);
+    must(fitted.length <= 6000 && (JSON.parse(fitted) as { total: number; entries: unknown[] }).total === 99 && (JSON.parse(fitted) as { entries: unknown[] }).entries.length < 60 && JSON.parse(fitDetail({ a: 1 })).a === 1, "存进账本的明细太长时缩短列表，不把 JSON 截成半截");
     const stored = await latestStored(prisma);
     must(stored?.runId === report.runId && stored.items.length === 10 && (await prisma.auditEvent.findFirst({ where: { action: "basics_check" } })) !== null, "结果写进账本，并记一行审计");
     const silent = await runBasics({ prisma, root: credRoot, env: {}, stateDir: path.join(tmp, "state3"), front: null, wsl: false, persist: false, auditHome: path.join(tmp, "no-audit-runs"), sources: { exposure: async () => ({ ...sampleExposure, ok: false, items: [], urgent: [] }), patch: async () => ({ ...base, source: "none" }) } });

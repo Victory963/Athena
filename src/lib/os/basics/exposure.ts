@@ -168,8 +168,10 @@ export function isSystemProcess(name: string | null | undefined): boolean {
 /**
  * Two names can be read for a process of this account: the one the system shows (the name the
  * program gave itself) and the file name of what runs it. For a script they differ: "xpra" runs
- * under "python3.12". The first is kept when it says what the program is; the second is used when
- * the first is only a thread name or says nothing.
+ * under "python3.12". The first is kept when it says what the program is. The second is used when the
+ * first is only a thread name, or when the first says nothing and the second names a known program.
+ * A script nobody knows keeps its own name: "myserver" tells the owner more than "python3.12", and
+ * an unknown program is treated as unknown, not as a development server.
  */
 export function chooseName(shown: string | null, file: string | null): string | null {
   if (!shown) return file;
