@@ -13,7 +13,7 @@ import { describeWatch, parseIntent, speakSuggestion } from "../src/lib/os/dot-m
 import { ITEM_TITLE, fitDetail, gradeExposure, latestStored, parseFront, runBasics, speakBasics } from "../src/lib/os/basics";
 import { SNAPSHOT_NAME, backupPosture, createBackup, decryptBuffer, encryptBuffer, ledgerFile, noteVerification, removeOld, stampOf, usablePassphrase, verifyBackup } from "../src/lib/os/basics/backup";
 import { writeAtomic } from "../src/lib/os/basics/atomic";
-import { CANARY_NAMES, canaryDecision, canaryFolders, checkCanaries, describeTrips, describeUnwatched, ignoredCanaryEntries, plantCanaries, resetCanaries, showFolder, tripFolders, tripKey, tripSignature, unwatchedFolders } from "../src/lib/os/basics/canary";
+import { CANARY_NAMES, canaryDecision, canaryFolders, checkCanaries, describeTrips, describeUnwatched, ignoredCanaryEntries, plantCanaries, resetCanaries, showFolder, tripFolders, tripKey, tripSignature, unwatchedFolders, withCanaryLock } from "../src/lib/os/basics/canary";
 import { gradeCoverage, noteBeat, readCoverage } from "../src/lib/os/basics/coverage";
 import { findBundleLeaks, gitIgnores, gitIgnoresEnv, gradeCredentials, parseEnv, publicSecretNames, readCredentials, scanSourceSecrets, scanText, secretNames, type GitFacts } from "../src/lib/os/basics/credentials";
 import { chooseName, isSystemProcess, kindOf, parseSsProcesses, parseWindowsListeners, rankExposure, scopeOf, type ExposureReading } from "../src/lib/os/basics/exposure";
@@ -38,6 +38,23 @@ function must(condition: unknown, message: string): asserts condition {
 }
 
 const DAY = 86_400_000;
+
+/**
+ * Whether a piece of work finishes within a limit, taking the best of three tries. The limit is
+ * there to catch work that grows with the square of its input; a stall of the whole machine (seen
+ * here right after a change of commit, lasting seconds) must not read as that.
+ */
+function fastEnough(work: () => unknown, limitMs: number): boolean {
+  let best = Number.POSITIVE_INFINITY;
+  for (let round = 0; round < 3 && best >= limitMs; round += 1) {
+    const start = Date.now();
+    work();
+    best = Math.min(best, Date.now() - start);
+  }
+  return best < limitMs;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export async function checkBasics(live: PrismaClient) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "athena-basics-check-"));
@@ -258,8 +275,8 @@ export async function checkBasics(live: PrismaClient) {
     await writeFile(path.join(gitRoot, ".next", "static", "page.js"), 'var q="nothing here";', "utf8");
     const tooShort = await readCredentials(gitRoot, Date.now(), undefined, facts({ repo: true, ignored: [".env"], tracked: [] }));
     must(tooShort.grade === "unknown" && /PIN_SECRET 的值不到 6 个字符/.test(tooShort.note), "太短、没法比对的值：说没比，不说「没有进网页」就算好");
-    const manyBlank = Date.now();
-    must(parseEnv(`${"\n".repeat(200000)}K_KEY=v\n${"   \n".repeat(100000)}# c\n`).K_KEY === "v" && Date.now() - manyBlank < 3000, "几十万行空行的设置文件也要很快读完");
+    const manyBlank = `${"\n".repeat(200000)}K_KEY=v\n${"   \n".repeat(100000)}# c\n`;
+    must(parseEnv(manyBlank).K_KEY === "v" && fastEnough(() => parseEnv(manyBlank), 3000), "几十万行空行的设置文件也要很快读完");
 
     // ── 4. 次数限制：滑动窗口，用假时钟测 ──
     const { classify, createLimiter, describeFront, LIMITS } = limiterModule;
@@ -594,6 +611,56 @@ export async function checkBasics(live: PrismaClient) {
     await Promise.all(Array.from({ length: 6 }, () => plantCanaries(record5, both)));
     const onDisk = [...(await readdir(path.join(state5, "canary"))), ...(await readdir(docs5))].filter((name) => CANARY_NAMES.includes(name)).length;
     must(onDisk === 4 && (await checkCanaries(record5)).armed === 4 && !(await readdir(state5)).some((name) => name.endsWith(".lock")), "同时布置：盘上的每个诱饵文件都在清单里，锁用完就删");
+    // 排在好几个写的人后面等锁不算「被占用」：锁每换一次手，等待重新计时（盘慢的时候六个人排队会超过五秒）
+    const state5b = path.join(tmp, "state5b");
+    const record5b = path.join(state5b, "canary.json");
+    await mkdir(state5b, { recursive: true });
+    // 等待用自检自己的钟来量：每个写的人把钟拨快 300 毫秒，上限是 1500。机器卡不卡住，结果都一样
+    const record5c = path.join(tmp, "state5c", "canary.json");
+    await mkdir(path.dirname(record5c), { recursive: true });
+    let lockTicks = 0;
+    const lockClock = () => lockTicks;
+    const lockQueue = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, index) =>
+        withCanaryLock(
+          record5b,
+          async () => {
+            lockTicks += 300;
+            await pause(5);
+            return index;
+          },
+          1500,
+          lockClock,
+        ),
+      ),
+    );
+    must(lockQueue.every((item) => item.status === "fulfilled") && lockTicks === 3000 && !(await readdir(state5b)).some((name) => name.endsWith(".lock")), "十个人排队，合起来超过等待上限：每个都等得到，锁用完就删");
+    // 同一个人占着锁不放：等到上限就放弃，不会一直等。占着的人等后面那个有了结果才放手
+    let lockEntered = () => {};
+    let lockLetGo = () => {};
+    const lockInside = new Promise<void>((resolve) => (lockEntered = resolve));
+    const lockUntil = new Promise<void>((resolve) => (lockLetGo = resolve));
+    const lockHolder = withCanaryLock(
+      record5c,
+      async () => {
+        lockEntered();
+        await lockUntil;
+      },
+      1500,
+      lockClock,
+    );
+    await lockInside;
+    let lateOutcome: string | null = null;
+    const lateWriter = withCanaryLock(record5c, async () => "served", 1500, lockClock)
+      .catch(() => "gave up")
+      .then((outcome) => (lateOutcome = outcome));
+    for (let round = 0; lateOutcome === null && round < 3000; round += 1) {
+      lockTicks += 2000;
+      await pause(10);
+    }
+    lockLetGo();
+    await Promise.all([lockHolder, lateWriter]);
+    must(lateOutcome === "gave up" && !(await readdir(path.dirname(record5c))).some((name) => name.endsWith(".lock")), "同一个人占着锁超过上限：后来的人放弃并报「被占用」");
     // 诱饵文件的名字上被人放了一个链接：不顺着链接去读别的文件
     if (process.platform !== "win32") {
       const linked = path.join(docs5, CANARY_NAMES[0]);
@@ -967,12 +1034,8 @@ export async function checkBasics(live: PrismaClient) {
       must(press(text).kind === "status", `说的是别按：${text}`);
     }
     // 很长的一行不能把服务卡住
-    const longStart = Date.now();
-    parseIntent(`同时${"7".repeat(20000)}`);
-    parseIntent(`请${" ".repeat(20000)}别松开杀开关`);
-    parseIntent(`松开杀开关${" ".repeat(20000)}x`);
-    parseIntent("几个".repeat(4000));
-    must(Date.now() - longStart < 3000, "两万字的一行也要很快分完流");
+    const longLines = [`同时${"7".repeat(20000)}`, `请${" ".repeat(20000)}别松开杀开关`, `松开杀开关${" ".repeat(20000)}x`, "几个".repeat(4000), "一堆".repeat(4000), "my a, my b and my c ".repeat(1000), `${"全变成".repeat(3000)}后缀`, "不是我操作的".repeat(3000)];
+    must(fastEnough(() => longLines.forEach((line) => parseIntent(line)), 3000), "两万字的一行也要很快分完流");
     // 体检的固定名字：名字要就是这句话；问概念、说别人的机器、说不用看，都不读机器
     for (const text of ["给我三个数", "随便说三个数", "高速公路限速", "这条路限速", "手机有没有备份", "同事电脑有没有备份", "合同保留期多久", "金丝雀文件是什么意思？", "什么是诱饵文件", "不用看补丁情况", "别管补丁情况了", "我有好几个备份", "牛仔裤补丁情况", "What happens if someone touches a canary file?"]) {
       must(intent(text).kind !== "basics", `不是在要这台电脑的读数：${text}`);
