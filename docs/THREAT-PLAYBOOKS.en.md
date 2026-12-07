@@ -345,7 +345,7 @@ The text of a report never enters a model's prompt: it does not go through the c
 | `scripts/door-watch.cjs` | 426 | The door: the table of decoy addresses, the fake pages, the classes of user agent, the test for a burst, the per-day record, the bounded writes. Plain functions; the clock is passed in |
 | `scripts/serve.cjs` | changed | Puts the door after the cross-site refusal and before the request limits; `ATHENA_DECOYS`; writes the record on the way out |
 | `scripts/playbook.ts` | 185 | `npm run playbook` |
-| `scripts/self-check-playbook.ts` | 653 | The self-check of all this, 172 assertion sites (some sit in loops and count once per item) |
+| `scripts/self-check-playbook.ts` | 664 | The self-check of all this, 176 assertion sites (some sit in loops and count once per item) |
 | `scripts/self-check.ts` | changed | Calls the one above |
 | `src/app/api/playbook/route.ts` | 70 | The local interface: list, one session, start one; the body is counted as it is read, and reading stops at the limit |
 | `src/app/(console)/playbooks/page.tsx` | 136 | The console page: the form, four columns at a glance, four reports, the sessions so far |
@@ -354,6 +354,8 @@ The text of a report never enters a model's prompt: it does not go through the c
 | `src/lib/os/dot-mind.ts` | changed | The `playbook` intent: only a line that is the name of a playbook and nothing else |
 | `src/lib/os/basics/notices.ts` | changed | The "door" kind of waiting notice: its subject can only be one of four fixed words |
 | `src/lib/os/local-breaker.ts` | changed | One more kind of finding, "door" |
+| `src/lib/os/memory-note.ts` | 24 | A sentence for the owner when the memory reaches six tenths of its limit: in development mode, why and what to do |
+| `package.json` | changed | `npm run playbook`, and `npm run serve` for everyday use |
 | `prisma/schema.prisma` | changed | Two new tables and one migration |
 
 ## 10. Database and ER diagram
@@ -425,7 +427,7 @@ Only the parts this work touches; `+` marks what is new and `~` what was changed
 ```text
 Athena/
 ├── .env.example                      ~ ATHENA_DECOYS added
-├── package.json                      ~ npm run playbook added
+├── package.json                      ~ npm run playbook and npm run serve added
 ├── docs/
 │   └── THREAT-PLAYBOOKS.{zh,en,ja}.md   + this page
 ├── prisma/
@@ -436,7 +438,7 @@ Athena/
 │   ├── door-watch.cjs                + decoys, slow answers, the fake credential, the per-day record
 │   ├── playbook.ts                   + npm run playbook
 │   ├── self-check.ts                 ~ calls the one below
-│   └── self-check-playbook.ts        + 172 assertion sites
+│   └── self-check-playbook.ts        + 176 assertion sites
 └── src/
     ├── app/
     │   ├── (console)/
@@ -449,12 +451,13 @@ Athena/
         ├── playbook/                 + eight files, see section 9
         ├── basics/notices.ts         ~ the "door" kind of waiting notice
         ├── dot-mind.ts               ~ the playbook intent
+        ├── memory-note.ts            + a sentence for the owner when memory runs low
         └── local-breaker.ts          ~ one more kind of finding, "door"
 ```
 
 ## 12. Tests
 
-**The self-check** (`npm run check`) gained 172 assertion sites (some sit in loops and count once per item). It uses no network and no model and does not depend on the machine it runs on: the reports are two short texts written for the check, host readings are passed in, and the ledger is a temporary copy of the real one. It has nine parts: the technique table, reading a report, recon, detection, ranking, playbooks and sessions, the door, the chat knowing only the names of the playbooks, and looking into the watch's findings.
+**The self-check** (`npm run check`) gained 176 assertion sites (some sit in loops and count once per item). It uses no network and no model and does not depend on the machine it runs on: the reports are two short texts written for the check, host readings are passed in, and the ledger is a temporary copy of the real one. It has ten parts: the technique table, reading a report, recon, detection, ranking, playbooks and sessions, the door, the chat knowing only the names of the playbooks, looking into the watch's findings, and saying so when memory runs low.
 
 **Live tests** were made in an isolated temporary copy: a production build listening on 127.0.0.1 only, with its own ledger, state folder and port. The real ledger was not touched, and no request was sent to any address but Athena's own. The table below was made on 2026-12-02 on the final code, from the command line. Readings about the development machine itself (which ports it has open, how far it is patched) are not printed here.
 
@@ -493,12 +496,13 @@ Athena/
 - Control characters, an upper-case `HTTP://` and image and link syntax from a report could reach the report and the name of the session as they were.
 - Misreadings of a report: `enrollment` read as a large language model, `corridor` as broken access control, "Heavy Rain" as an actor; an address at the end of a sentence and a shortened IPv6 address not read.
 - The live tests also ran into an older problem of the ordinary chat: when a model seat gave no answer in 40 seconds, the request ended as an empty 500. It now says plainly that no seat answered.
+- The last one was found only after delivery. A server left running in development mode (`npm run dev`) ran out of memory after five and a half days and stopped, and the watch with it. Measured: in development mode every reading of the watch leaves about 0.4 MB behind and every page opened about 1 MB, none of it given back; under the same requests in production mode the memory was 69 MB before and 70 MB after 600 readings. Neither the playbooks nor the door cause it: any request does the same in development mode. The command for everyday use is now `npm run serve` (a build, then production mode); a server started in development mode says so in the terminal; and when the memory reaches six tenths of its limit, the chat says so.
 
 Tests that were not made: the page was not clicked through in a browser (page and form were fetched and submitted from the command line); nothing was run on Windows; nothing was tested with real intrusion traffic, and every request in the door tests was sent by the tester.
 
 ## 13. Deployment
 
-As before; see [GETTING-STARTED.en.md](GETTING-STARTED.en.md). On an existing installation, pull the new code and run `npm run setup` once more: it applies the new migration (two tables) to the ledger and leaves the existing data alone. Then restart Athena. Back up the ledger before you start: `npm run basics -- backup`.
+As before; see [GETTING-STARTED.en.md](GETTING-STARTED.en.md). On an existing installation, pull the new code and run `npm run setup` once more: it applies the new migration (two tables) to the ledger and leaves the existing data alone. Then start it with `npm run serve` (not `npm run dev` if it is to be left running; see section 14). Back up the ledger before you start: `npm run basics -- backup`.
 
 There is no new dependency and no new required setting. `ATHENA_DECOYS` is on when it is not set.
 
@@ -520,6 +524,7 @@ There is no new dependency and no new required setting. `ATHENA_DECOYS` is on wh
 - **One kind of sign is said once an hour.** The counts in that time are in the record, not in the chat.
 - **A web page in your browser can knock on this door too.** A page can make your browser ask for a decoy address or try paths in bulk; Athena says it once and records a row. The page cannot read the fake page, so it cannot get the fake credential, and so it cannot set off the one sign that pauses the model calls.
 - **The investigation sees only Athena's own ledger.** It holds a time, a kind and a count. What a task is called, which account it was and where a source came from are for you to look up in the system; what happened while the watch was not running is not in it.
+- **Development mode is not for leaving running.** `npm run dev` is for changing the code: it keeps debugging records for every request, its memory only grows, and after some days it stops by itself and the watch with it. For everyday use, `npm run serve`.
 - **What was not built.** The three identity playbooks, MCP, automation rules and schedules, and questions put to a session. Alert triage and attack investigation go only as far as Athena's own findings.
 
 ## 15. Sources

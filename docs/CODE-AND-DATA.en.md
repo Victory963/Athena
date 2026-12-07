@@ -440,6 +440,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npm run setup` | First use: creates `.env`, creates the database, loads the demo data. It can be run again |
 | `npm run dev` | Starts the server (development mode), by default at `http://127.0.0.1:3030` |
 | `npm run build`, then `npm start` | Builds, then starts in production mode |
+| `npm run serve` | For everyday use: builds, then starts in production mode. `npm run dev` is development mode, which keeps debugging records for every request; its memory only grows and it stops by itself after some days, so it is not for leaving running |
 | `npm run bot` | Opens the desktop window |
 | `npm run check` | Self-check |
 | `npm run eval` | Defensive evaluation, rules only |

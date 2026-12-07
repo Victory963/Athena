@@ -15,6 +15,7 @@ import { runBasics, type BasicsItem, type BasicsReport } from "../src/lib/os/bas
 import type { Exposure, ExposureReading } from "../src/lib/os/basics/exposure";
 import { queueNotice, speakNotice, findingSig } from "../src/lib/os/basics/notices";
 import { CLOSED_ACTUATORS, reviewCall } from "../src/lib/os/constitution";
+import { memoryNote } from "../src/lib/os/memory-note";
 import { parseIntent } from "../src/lib/os/dot-mind";
 import { PLAYBOOKS, runPlaybook, speakGlance } from "../src/lib/os/playbook";
 import { TECHNIQUES, techniqueById } from "../src/lib/os/playbook/attack";
@@ -646,6 +647,16 @@ export async function checkPlaybook(live: PrismaClient) {
     const looked = await runPlaybook({ prisma, name: "investigate-findings", sources: { findings: async () => found, now }, stateDir: tmp });
     must(looked.status === "completed" && looked.verdict === null && looked.steps.length === 1 && looked.steps[0].station === "investigation" && !looked.proposalMade && (looked.glance.investigation ?? []).some((line) => /凑在一起/.test(line)) && (await prisma.systemState.findUnique({ where: { id: 1 } }))?.catalogSize === 15, "作为剧本跑：一站，没有结论词，不留提案，动作清单不变");
     must(intent("调查发现").ask === "investigate" && intent("调查一下刚才的那件发现").ask === "investigate" && intent("请帮我调查值守的发现。").ask === "investigate" && intent("调查一下隔壁公司的服务器").kind !== "playbook" && intent("调查发现了什么问题").kind !== "playbook", "对话里叫得出「调查发现」；整句话只能是它");
+
+    // ── 10. 内存快用完的时候要说 ──
+    const GB = 1024 ** 3;
+    must(memoryNote({ heapUsed: 0.5 * GB, limit: 4 * GB, dev: true }) === null && memoryNote({ heapUsed: 2.3 * GB, limit: 4 * GB, dev: true }) === null, "内存还宽裕的时候不说");
+    const devNote = memoryNote({ heapUsed: 2.5 * GB, limit: 4 * GB, dev: true }) ?? "";
+    must(/开发模式/.test(devNote) && /npm run serve/.test(devNote) && /63%/.test(devNote) && /值守也就跟着停/.test(devNote), "开发模式下内存用到六成：说明原因、后果和怎么办");
+    const prodNote = memoryNote({ heapUsed: 3.99 * GB, limit: 4 * GB, dev: false }) ?? "";
+    must(/重启/.test(prodNote) && !/开发模式/.test(prodNote) && /99%/.test(prodNote) && memoryNote({ heapUsed: 1, limit: 0, dev: true }) === null && memoryNote({ heapUsed: Number.NaN, limit: 4 * GB, dev: true }) === null, "正式运行时也说，话不一样；读不出上限就不说");
+    const packageJson = JSON.parse(await readFile(path.join(__dirname, "..", "package.json"), "utf8")) as { scripts: Record<string, string> };
+    must(/next build/.test(packageJson.scripts.serve ?? "") && /serve\.cjs start/.test(packageJson.scripts.serve ?? "") && /npm run serve/.test(await readFile(path.join(__dirname, "serve.cjs"), "utf8")), "平时使用的启动命令是先构建、再以正式模式启动；开发模式启动时会提醒");
   } finally {
     await prisma?.$disconnect().catch(() => undefined);
     await rm(tmp, { recursive: true, force: true });

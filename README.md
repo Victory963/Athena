@@ -38,11 +38,11 @@ npm run setup
 npm run dev
 ```
 
-打开 http://127.0.0.1:3030 。默认只绑 `127.0.0.1`。端口被占用时，在 `.env` 里写 `ATHENA_PORT=3777`（也可以在命令行设）。桌面窗口：`npm run bot`。每一步会看到什么、出错了怎么办，见面向初学者的 [GETTING-STARTED.zh.md](docs/GETTING-STARTED.zh.md)。
+打开 http://127.0.0.1:3030 。默认只绑 `127.0.0.1`。端口被占用时，在 `.env` 里写 `ATHENA_PORT=3777`（也可以在命令行设）。桌面窗口：`npm run bot`。每一步会看到什么、出错了怎么办，见面向初学者的 [GETTING-STARTED.zh.md](docs/GETTING-STARTED.zh.md)。要让它一直开着，用 `npm run serve`（先构建，再以正式模式启动）：`npm run dev` 是开发模式，连续跑几天内存会用完。
 
-Open http://127.0.0.1:3030 . Athena binds to `127.0.0.1` only. If the port is taken, put `ATHENA_PORT=3777` in `.env` (or set it in the shell). Desktop window: `npm run bot`. What you will see at each step, and what to do when something fails, is in the beginner guide [GETTING-STARTED.en.md](docs/GETTING-STARTED.en.md).
+Open http://127.0.0.1:3030 . Athena binds to `127.0.0.1` only. If the port is taken, put `ATHENA_PORT=3777` in `.env` (or set it in the shell). Desktop window: `npm run bot`. What you will see at each step, and what to do when something fails, is in the beginner guide [GETTING-STARTED.en.md](docs/GETTING-STARTED.en.md). To leave it running, use `npm run serve` (a build, then production mode): `npm run dev` is development mode and runs out of memory after some days.
 
-http://127.0.0.1:3030 を開きます。待ち受けは `127.0.0.1` だけです。ポートが使われているときは `.env` に `ATHENA_PORT=3777` と書きます（シェルで設定しても構いません）。デスクトップ画面は `npm run bot` です。各手順で表示される内容と、うまくいかないときの対処は、初心者向けの [GETTING-STARTED.ja.md](docs/GETTING-STARTED.ja.md) にあります。
+http://127.0.0.1:3030 を開きます。待ち受けは `127.0.0.1` だけです。ポートが使われているときは `.env` に `ATHENA_PORT=3777` と書きます（シェルで設定しても構いません）。デスクトップ画面は `npm run bot` です。各手順で表示される内容と、うまくいかないときの対処は、初心者向けの [GETTING-STARTED.ja.md](docs/GETTING-STARTED.ja.md) にあります。つけたままにするなら `npm run serve`（ビルドしてから本番モードで起動）を使います。`npm run dev` は開発モードで、数日動かし続けるとメモリを使い切ります。
 
 在输入框写你这边看到的现象，Athena 把它归到一种防守侧的形状，从十五个已签名动作里选一个，记在演示账本上，不改动这台电脑。规则认不出的说法交给本机模型（Ollama）提一个读法，你回「确认」才落刀。断路器只读地读失败登录、新计划任务、新启动项和新凭据；命中时在账本上落刀，Windows 上还可能写一条 30 分钟后自动撤掉的入站阻断规则（要以管理员身份运行 Athena）。闲聊走在岗的模型席位：本机 Ollama，或配了 `ZAI_API_KEY` 时的智谱 GLM-5.3。共享画面和摄像头只有点了才开，画面不外传。进攻请求会被拒绝。密钥只放 `.env`，不要提交。
 

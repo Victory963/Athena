@@ -26,6 +26,11 @@
  * the watch. ATHENA_DECOYS=0 (in `.env` or in the shell) keeps the counting and the notes and turns
  * the decoy pages and the refusal off.
  *
+ * `dev` is for changing the code. Next's development server keeps debugging records for every
+ * request and its memory only grows (about 0.4 MB for each reading of the watch, measured), so a
+ * server left running in that mode stops by itself after some days. For everyday use the owner
+ * runs `npm run serve`: a production build, then `start`.
+ *
  * No shell and no npx, so it behaves the same on Windows, macOS and Linux.
  */
 const crypto = require("crypto");
@@ -265,6 +270,9 @@ function start() {
       let watch = null;
       server.listen(config.port, config.host, () => {
         console.log(`Athena (${mode}) → ${config.origin}  [bound to ${config.host}]`);
+        // Said here because this is where an owner who types the command is looking. Measured: the
+        // development server gains memory with every request and stops after some days of running.
+        if (mode === "dev") console.log("开发模式（npm run dev）是改代码时用的：它给每个请求留着调试记录，内存只涨不落，连续跑几天会自己停掉。平时使用请改用 npm run serve。");
         if (process.env.ATHENA_HEADLESS_WATCH !== "0") {
           setTimeout(headlessWatch, 20_000).unref();
           watch = setInterval(headlessWatch, 60_000);

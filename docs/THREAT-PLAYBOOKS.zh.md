@@ -345,7 +345,7 @@ flowchart TB
 | `scripts/door-watch.cjs` | 426 | 门口：诱饵地址表、假页面、用户代理分类、突发的判定、按天的记录、限频写盘。纯函数，时钟从外面传入 |
 | `scripts/serve.cjs` | 改动 | 把门口放在跨站拒绝之后、次数限制之前；`ATHENA_DECOYS`；退出时把记录写下来 |
 | `scripts/playbook.ts` | 185 | `npm run playbook` |
-| `scripts/self-check-playbook.ts` | 653 | 这些功能的自检，172 处断言（有的在循环里，逐条各算一次） |
+| `scripts/self-check-playbook.ts` | 664 | 这些功能的自检，176 处断言（有的在循环里，逐条各算一次） |
 | `scripts/self-check.ts` | 改动 | 调用上面这个 |
 | `src/app/api/playbook/route.ts` | 70 | 本机接口：列出、取一次会话、启动一次；请求体边读边数，超过上限就停 |
 | `src/app/(console)/playbooks/page.tsx` | 136 | 控制台页面：启动表单、四栏一览、四份报告、做过的会话 |
@@ -354,6 +354,8 @@ flowchart TB
 | `src/lib/os/dot-mind.ts` | 改动 | `playbook` 意图：整句话只是剧本的名字才算 |
 | `src/lib/os/basics/notices.ts` | 改动 | 「门口」这一类待说的事：主体只能是四个固定的词 |
 | `src/lib/os/local-breaker.ts` | 改动 | 发现的种类多了「门口」 |
+| `src/lib/os/memory-note.ts` | 24 | 内存用到上限的六成时给主人的一句话：开发模式下说明原因和怎么办 |
+| `package.json` | 改动 | 新增 `npm run playbook` 和平时使用的 `npm run serve` |
 | `prisma/schema.prisma` | 改动 | 两张新表和一份迁移 |
 
 ## 10. 数据库和 ER 图
@@ -425,7 +427,7 @@ erDiagram
 ```text
 Athena/
 ├── .env.example                      ~ 新增 ATHENA_DECOYS
-├── package.json                      ~ 新增 npm run playbook
+├── package.json                      ~ 新增 npm run playbook、npm run serve
 ├── docs/
 │   └── THREAT-PLAYBOOKS.{zh,en,ja}.md   + 这一页
 ├── prisma/
@@ -436,7 +438,7 @@ Athena/
 │   ├── door-watch.cjs                + 诱饵、慢回、假凭据、按天的记录
 │   ├── playbook.ts                   + npm run playbook
 │   ├── self-check.ts                 ~ 调用下面这个
-│   └── self-check-playbook.ts        + 172 处断言
+│   └── self-check-playbook.ts        + 176 处断言
 └── src/
     ├── app/
     │   ├── (console)/
@@ -449,12 +451,13 @@ Athena/
         ├── playbook/                 + 八个文件，见第 9 节
         ├── basics/notices.ts         ~ 「门口」这一类待说的事
         ├── dot-mind.ts               ~ playbook 意图
+        ├── memory-note.ts            + 内存快用完时给主人的一句话
         └── local-breaker.ts          ~ 发现的种类多了「门口」
 ```
 
 ## 12. 测试
 
-**自检**（`npm run check`）新增 172 处断言（有的在循环里，逐条各算一次），不联网、不用模型，也不依赖跑它的机器：报告是为自检写的两段短文，主机读数从外面传入，账本用真账本的临时副本。它分九段：技术表、读报告、侦察、检测、排序、剧本和会话、门口、对话里只认剧本的名字、调查值守的发现。
+**自检**（`npm run check`）新增 176 处断言（有的在循环里，逐条各算一次），不联网、不用模型，也不依赖跑它的机器：报告是为自检写的两段短文，主机读数从外面传入，账本用真账本的临时副本。它分十段：技术表、读报告、侦察、检测、排序、剧本和会话、门口、对话里只认剧本的名字、调查值守的发现、内存快用完时要说。
 
 **实机测试**在隔离的临时副本里做：生产构建，只听 127.0.0.1，有自己的账本、状态目录和端口，不碰真账本，也没有向 Athena 之外的任何地址发过请求。下表是 2026-12-02 在最终代码上用命令行做的。和开发机自己有关的读数（它开着哪些端口、补丁打到哪里）不写在这里。
 
@@ -493,12 +496,13 @@ Athena/
 - 报告里的控制字符、大写的 `HTTP://`、图片和链接的写法，能原样进到报告和会话的名字里。
 - 读报告的误读：`enrollment` 读成了大模型，`corridor` 读成了越权访问，「Heavy Rain」读成了行为人；句子末尾的地址和缩写的 IPv6 读不出。
 - 实测还撞见普通对话的一个旧问题：模型席位 40 秒没有答复时，请求以空的 500 结束。现在照实说没有席位。
+- 最后一条是交付之后才发现的。按开发模式（`npm run dev`）一直开着的服务，五天半之后因为内存用完自己停了，值守也跟着停了。量下来，开发模式下每一次值守留下约 0.4 MB，每打开一次页面约 1 MB，都不再释放；同样的请求在正式模式下，600 次值守前后内存是 69 MB 和 70 MB。这不是剧本或门口的代码造成的，开发模式下任何请求都一样。现在平时使用的命令是 `npm run serve`（先构建，再以正式模式启动）；开发模式启动时终端里会提醒；内存用到上限的六成时，对话里会说。
 
 没有做的测试：没有在浏览器里点过这一页（页面和表单是用命令行取回、提交核对的）；Windows 上没有跑过；没有用真实的入侵流量测过，门口的测试用的都是自己发的请求。
 
 ## 13. 部署
 
-和原来一样，见 [GETTING-STARTED.zh.md](GETTING-STARTED.zh.md)。已经装过的，拉取新代码之后再运行一次 `npm run setup`：它会把新的迁移（两张表）应用到账本上，原有的数据不动。然后重启 Athena。动手之前先备份账本：`npm run basics -- backup`。
+和原来一样，见 [GETTING-STARTED.zh.md](GETTING-STARTED.zh.md)。已经装过的，拉取新代码之后再运行一次 `npm run setup`：它会把新的迁移（两张表）应用到账本上，原有的数据不动。然后用 `npm run serve` 启动（要一直开着的话不要用 `npm run dev`，见第 14 节）。动手之前先备份账本：`npm run basics -- backup`。
 
 没有新的依赖，没有新的必填设置。`ATHENA_DECOYS` 不设就是开着。
 
@@ -520,6 +524,7 @@ Athena/
 - **同一种迹象一小时内只说一次。** 这期间的次数在记录里，不在对话里。
 - **你浏览器里的网页也敲得到这扇门。** 一个网页可以让你的浏览器去请求诱饵地址或成批试路径，Athena 会说一次、在账本上记一行。网页读不到假页面的内容，所以拿不到假凭据，也就触发不了会暂停模型调用的那一种迹象。
 - **调查只看得到 Athena 自己的账本。** 里面只有时间、类别和数量。任务叫什么、账户是哪个、来源是哪里，要你自己到系统里去看；值守没在运行的时间里发生的事不在里面。
+- **开发模式不能一直开着。** `npm run dev` 是改代码时用的：它给每个请求留着调试记录，内存只涨不落，连续跑几天会自己停掉，值守也跟着停。平时使用 `npm run serve`。
 - **没有做的部分。** 身份风险的三个剧本、MCP、自动化规则和日程、会话里的追问。告警分诊和攻击调查只做到 Athena 自己的发现这一层。
 
 ## 15. 来源

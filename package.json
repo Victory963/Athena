@@ -8,6 +8,7 @@
     "dev": "node scripts/serve.cjs dev",
     "build": "next build",
     "start": "node scripts/serve.cjs start",
+    "serve": "next build && node scripts/serve.cjs start",
     "postinstall": "prisma generate",
     "setup": "node scripts/setup.cjs",
     "db:seed": "tsx prisma/seed.ts",

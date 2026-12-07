@@ -440,6 +440,7 @@ erDiagram
 | `npm run setup` | 第一次用：建 `.env`、建数据库、装演示数据。可以重复跑 |
 | `npm run dev` | 启动服务（开发模式），默认 `http://127.0.0.1:3030` |
 | `npm run build` 然后 `npm start` | 构建后以生产模式启动 |
+| `npm run serve` | 平时使用：先构建，再以生产模式启动。`npm run dev` 是开发模式，会给每个请求留着调试记录，内存只涨不落，连续跑几天会自己停掉，不适合一直开着 |
 | `npm run bot` | 打开桌面窗口 |
 | `npm run check` | 自检 |
 | `npm run eval` | 防御评测，只跑规则 |

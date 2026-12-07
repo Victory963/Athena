@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "v8";
 import path from "path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -61,6 +62,7 @@ import {
   type BreakerDecision,
 } from "@/lib/os/local-breaker";
 import { listSessions, runPlaybook, sessionClock, speakGlance, type Glance, type PlaybookName, type SessionStatus } from "@/lib/os/playbook";
+import { memoryNote } from "@/lib/os/memory-note";
 import { decideDoor, doorHoldsOutbound, doorSignOf, readDoorSigns } from "@/lib/os/playbook/door";
 import type { Verdict } from "@/lib/os/playbook/posture";
 import { readOpponentMove, reviewCall } from "@/lib/os/upgrade";
@@ -122,6 +124,8 @@ let lastWatch: WatchReading | null = null;
  * fallback for when that file cannot be written.
  */
 let unseenNotices: string[] = [];
+/** When the owner was last told that memory is running out. Said once an hour at most. */
+let memorySaidAt = 0;
 const fullSentences = new Map<string, string>();
 
 /** How many findings one reading acts on. Each is a cut on the ledger; what is left over is still there for the next reading. */
@@ -604,6 +608,12 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
     if (unseenNotices.length) {
       text = [...unseenNotices, text].filter(Boolean).join("\n");
       unseenNotices = [];
+    }
+    // The development server only ever gains memory. A page that is open is told before it runs out.
+    const pressure = memoryNote({ heapUsed: process.memoryUsage().heapUsed, limit: getHeapStatistics().heap_size_limit, dev: process.env.NODE_ENV !== "production" });
+    if (pressure && Date.now() - memorySaidAt > 60 * 60 * 1000) {
+      memorySaidAt = Date.now();
+      text = [pressure, text].filter(Boolean).join("\n");
     }
   }
   return NextResponse.json({
