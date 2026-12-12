@@ -26,6 +26,7 @@ The licence column shows what the other party's page or metadata states. Athena 
 | Where it is used | Read-only teardown of the archive on the `main` branch (see section 3). Features used: `open_binary`, `inspect_artifact`, `extract_artifact`, `analyze_javascript_application` |
 | Evidence IDs | Archive inspection `ev_6675ab14…`, extraction `ev_9aa08a3f…`, admin UI JavaScript graph `ev_34c816b4…` |
 | Not used | Runtime instrumentation, debuggers, packet capture and similar features were not used. No program in the archive was ever run |
+| Added 2026-12-01 | Version 7.0.0 (MIT) was installed beside 6.8.0 and used for a second static inventory of the same archive and to confirm the two default user agents named in Microsoft's article. Again nothing in it was run (see section 3 of [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md)) |
 
 ## 3. Material analysed: the ARTEX archive
 
@@ -201,6 +202,19 @@ The research for the basics check, with the source and the state of verification
 | Anthropic, "Assessing Claude Mythos Preview's cybersecurity capabilities" (2026-04-07) and the Glasswing progress update (2026-05-22) | https://www.anthropic.com/research/mythos-preview · https://www.anthropic.com/news/glasswing-initial-update | The background that fixing cannot keep up with finding | Primary, read |
 | The official installation guides of three coding agents | https://code.claude.com/docs/en/quickstart · https://learn.chatgpt.com/docs/codex/cli · https://dev.meta.ai/docs/quickstart | The links in the deployment guides | Each opened and confirmed on 2026-11-16 |
 
-## 13. Athena's own licence
+## 13. The research of 2026-12-01: Microsoft Perception and the playbooks
+
+For the playbooks, what was read, what was not, and what cannot be known from outside is in sections 2 and 3 of [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md). Listed here are only the originals and the data that decided the design. This round too used no attack dataset, exploit code, payload or jailbreak corpus, and nothing was decompiled or bypassed.
+
+| Material | Address | Where it is used | Checked |
+| --- | --- | --- | --- |
+| Microsoft, "Defending against ARTEX with Microsoft Perception" (2026-11-29) | https://www.microsoft.com/en-us/security/blog/2026/11/29/defending-against-artex-with-microsoft-perception/ | The order of the four stations, what each answers, the shape of the output in the two runs | Primary, read; the six figures viewed |
+| Microsoft, "What defenders need to know about ARTEX, the agentic AI framework threat actors abuse" (2026-11-25) | https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/ | The two default user agents, the signs on a host, the hunting thresholds, deception: the basis of the nine drafts and of the door | Primary, read |
+| The agentic-security section of Microsoft Learn, about twenty pages | https://learn.microsoft.com/en-us/security/agentic-security/ | Playbooks, sessions, approval, and the limits each of the four agents states | Primary, read; the pages not read are listed in 2.1 of that page |
+| The published data of MITRE ATT&CK Enterprise 20.1 (2026-11-05) | https://github.com/mitre-attack/attack-stix-data · https://attack.mitre.org/ | The ids, names and tactics of the 66 entries in the technique table | Primary data, reproduced under its terms of use: © 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation. |
+| The specification of the Sigma rule format | https://github.com/SigmaHQ/sigma-specification | How the detection drafts are written (rules and correlation rules) | Primary |
+| craft-anything 0.6.1 (clean-room mode) | https://github.com/storytold/craft-anything | Opening the public pages and recording an evidence id for each finding. Licence: the package ships both MIT and Apache-2.0 | Checked in the local package; no account was signed in to |
+
+## 14. Athena's own licence
 
 The repository currently has no `LICENSE` file, and `package.json` has no `license` field either (the licence in GitHub's metadata is empty; verified). Without a licence, under general copyright rules, nobody else has been explicitly granted the right to use, modify or redistribute it. To make it open source, the repository owner needs to choose a licence. Anyone redistributing Athena must also keep the licence notices of the dependencies listed in section 7.

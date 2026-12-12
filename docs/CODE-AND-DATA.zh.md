@@ -37,7 +37,7 @@ Athena/
 │   ├── preload.cjs               只暴露三个方法：收起、列出画面、选定画面
 │   └── launch-config.cjs         监听地址和端口的唯一出处（命令行优先，其次 .env）
 ├── prisma/
-│   ├── schema.prisma             十张表的定义
+│   ├── schema.prisma             十二张表的定义
 │   ├── seed.ts                   装入演示数据
 │   └── migrations/               建表的 SQL
 ├── scripts/
@@ -48,9 +48,12 @@ Athena/
 │   ├── security-audit.ts         npm run audit:security：本仓库的安全审计
 │   ├── basics.ts                 npm run basics：基本功体检、账本备份、诱饵文件
 │   ├── rate-limit.cjs            前置服务器用的次数限制
+│   ├── door-watch.cjs            前置服务器的门口：诱饵地址、慢回、假凭据、按天的记录
 │   ├── self-check-basics.ts      自检里基本功体检的部分
+│   ├── playbook.ts               npm run playbook：防护剧本
+│   ├── self-check-playbook.ts    自检里防护剧本和门口的部分
 │   ├── basics-eval.ts            npm run eval:basics：体检问法和报告的分流检查
-│   ├── basics-eval-set.ts        盲写并冻结的留出集，三套
+│   ├── basics-eval-set.ts        盲写并冻结的留出集，四套
 │   ├── defense-eval.ts           npm run eval：防御评测
 │   ├── defense-eval-set.ts       评测用的句子
 │   ├── warm-guard.ts             手动强制校准一次注入分类器
@@ -69,6 +72,7 @@ Athena/
     │   │   ├── audit/            审计账本
     │   │   ├── security-audit/   安全审计的结果（只读）
     │   │   ├── basics/           基本功体检的结果（只读）
+    │   │   ├── playbooks/        防护剧本：启动、四栏一览、报告、做过的会话
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            三种语言的介绍页
     │   └── api/
@@ -77,6 +81,7 @@ Athena/
     │       ├── audit/export/     只读：导出审计
     │       ├── kill/             按下或松开杀开关
     │       ├── kill/on/          只能按下杀开关；不限次数
+    │       ├── playbook/         防护剧本：列出、取一次会话、启动一次
     │       ├── governance/       批准或驳回治理提案
     │       ├── modules/[slug]/run/  跑一个模块
     │       ├── signals/          只分类一种演示形状
@@ -101,21 +106,21 @@ Athena/
 
 ## 3. 代码地图：`src/lib/os/`
 
-防守逻辑全部在这个目录里，二十个文件。
+防守逻辑全部在这个目录里。
 
 | 文件 | 行数 | 职责 | 主要导出 |
 | --- | --- | --- | --- |
 | `constitution.ts` | 306 | 宪法：十五个动作、二十个禁止项、动作效果、适应度、政策形状、六层法律 | `CLOSED_ACTUATORS`、`FORBIDDEN`、`EFFECTS`、`fitnessOf`、`inferPolicy`、`reviewCall`、`planMtd` |
 | `catalog.ts` | 505 | 二十二个模块和七个演示租户的定义 | `MODULES`、`TENANTS`、`moduleBySlug` |
 | `engine.ts` | 751 | 执行引擎：观察、推断、提案、评估、晋升或闸门、回滚、节拍、杀开关、治理 | `executeLoop`、`tickSim`、`decide`、`evaluateDecision`、`rollbackModule`、`resolveGate`、`setKill`、`decideGovernance` |
-| `dot-mind.ts` | 788 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
+| `dot-mind.ts` | 801 | 一句话属于哪种意图；拒绝闸；所有固定话术 | `parseIntent`、`isOffenseRequest`、`asksToSeeHost`、`speak…` |
 | `triage.ts` | 777 | 遥测分诊：双线索规则、提问判定、例行判定、模型读法的校验 | `matchSymptom`、`isQuestionOnly`、`readsAsRoutine`、`worthAsking`、`readSuggestion`、`sharedRun`、`TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | ARTEX 对手画像：只读指纹和对应的一手 | `readArtexMove`、`isArtexQuery`、`speakArtexProfile` |
 | `upgrade.ts` | 142 | 把一句话变成一手；软件信任根；补丁闸门；合成自我博弈 | `readOpponentMove`、`attest`、`selfPlay`、`upgradeBoard` |
 | `model-stack.ts` | 343 | 五席模型栈：谁在岗、选哪一席、怎么问 | `stackBoard`、`askDefender`、`askLocalSeat`、`askLocalSeatDetailed`、`chooseLightModel`、`pickLane`、`isUncensored`、`isOffenseTool` |
 | `glm-resident.ts` | 233 | 智谱 GLM 通道；本机 GLM 服务的身份确认；GLM-5.2 权重登记 | `askGlm`、`glmStatus`、`localGlmReady` |
 | `prompt-rules.ts` | 197 | 聊天提示里的两类问题和必守规则；整段校验和逐句校验 | `CHAT_KINDS`、`SEAT_RULES`、`vetReply`、`groundReply`、`unsupportedClaim` |
-| `local-breaker.ts` | 755 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
+| `local-breaker.ts` | 767 | 本机断路器：Windows 和 Linux 的读数、判定、基线、防火墙规则 | `readLocalBreaker`、`decideBreaker`、`noteBaseline`、`holdOutbound`、`blockPublicSource`、`parseAuthLines` |
 | `host-sense.ts` | 205 | 主机探测：进程数、监听端口、内存、磁盘 | `senseHost`、`hostPolicyHint`、`parseSsListeners` |
 | `guard-roster.ts` | 130 | 注入守卫的封闭名单、本机词表、冻结留出集、在岗记录 | `lexiconLabel`、`GUARD_HOLDOUT`、`admitRepo`、`readPin` |
 | `guard-rank.ts` | 191 | 加载分类器、按留出集排名、把 Hub 上的新分类器变成提案 | `activeGuardLabel`、`rankGuards` |
@@ -131,14 +136,22 @@ Athena/
 | `basics/exposure.ts` | 374 | 这台电脑自己的监听端口：读取、分类、按「影响 × 被够到的可能」排序 | `readExposure`、`rankExposure`、`parseSsProcesses`、`parseWindowsListeners` |
 | `basics/patch.ts` | 295 | 补丁读数和评级；记录更新从什么时候开始等待 | `readPatch`、`gradePatch`、`notePending` |
 | `basics/backup.ts` | 395 | 账本快照、sha256 清单、可选加密、恢复演练、备份状况 | `createBackup`、`verifyBackup`、`backupPosture` |
-| `basics/canary.ts` | 473 | 诱饵文件和它们的清单：布置、检查、重置、按文件的触发判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
+| `basics/canary.ts` | 488 | 诱饵文件和它们的清单：布置、检查、重置、按文件的触发判定 | `plantCanaries`、`checkCanaries`、`canaryDecision` |
 | `basics/credentials.ts` | 469 | `.env`、构建产物和源码的凭据检查，只报名字和位置 | `readCredentials`、`scanSourceSecrets`、`findBundleLeaks` |
 | `basics/coverage.ts` | 112 | 值守的按小时记录 | `noteBeat`、`readCoverage` |
 | `basics/retention.ts` | 80 | 保留期读数；显式清理 | `readRetention`、`pruneExpired` |
 | `basics/metrics.ts` | 73 | 防守质量的三个数 | `readMetrics`、`speakMetrics` |
 | `basics/remote-login.ts` | 349 | SSH 和远程桌面的设置读数 | `readRemoteLogin`、`parseSshd` |
-| `basics/notices.ts` | 233 | 值守发现的事：只存事实，由代码生成句子，名字要设置或账本认得才说 | `queueNotice`、`takeNotices`、`speakNotice` |
+| `basics/notices.ts` | 251 | 值守发现的事：只存事实，由代码生成句子，名字要设置或账本认得才说 | `queueNotice`、`takeNotices`、`speakNotice` |
 | `basics/atomic.ts` | 21 | 状态文件的原子写入：先写临时文件，再改名 | `writeAtomic` |
+| `playbook/index.ts` | 283 | 防护剧本：六个剧本的定义，按顺序跑各站，写会话和待决提案 | `PLAYBOOKS`、`runPlaybook`、`speakGlance`、`listSessions`、`loadSession` |
+| `playbook/attack.ts` | 158 | 66 项 ATT&CK 技术（编号、名称、战术取自 MITRE 的数据），每项对应的「防守方这边的东西」和认出它的线索 | `TECHNIQUES`、`techniqueById`、`SURFACE_LABEL` |
+| `playbook/threat-intel.ts` | 419 | 第一站：从一段文字里读出行为人、工具、指标、技术；报告里的值写成点不开的样子 | `extractThreatIntel`、`reportThreatIntel`、`refang` |
+| `playbook/recon.ts` | 352 | 第二站：只凭这台电脑的配置对照、排候选、推「假设被接管」的路径 | `readHostFacts`、`assessExposure`、`reportRecon` |
+| `playbook/detect.ts` | 818 | 第三站：已有的检测、九条草稿和 Sigma 规则、日志解析、回放、评级 | `authorDetections`、`readHistory`、`sprayThenSuccess`、`parseAuthEvents`、`parseAccessLog` |
+| `playbook/posture.ts` | 179 | 第四站：打分、排序、结论、读不到的清单 | `prioritise`、`scoreOf`、`verdictOf` |
+| `playbook/investigate.ts` | 174 | 另一站：把值守的一件发现放回前后文里，只读 Athena 自己的审计账本 | `readFindings`、`parseFindingRow`、`investigate`、`reportInvestigation` |
+| `playbook/door.ts` | 125 | 把门口的记录读成值守的发现，落到已有的模块上 | `readDoorSigns`、`decideDoor`、`doorAnswers` |
 | `signals.ts` | 62 | 三种演示形状的分类 | `classifySignal` |
 | `seed-all.ts` | 112 | 装入演示数据，只装一次 | `seedAll` |
 | `dot-ideas.ts` | 181 | 「第一性原理」和「创意」两段话术的内容 | `PRINCIPLES`、`DOT_IDEAS` |
@@ -197,7 +210,7 @@ POST /api/bot {watch: true}
 
 ## 5. 数据库
 
-SQLite，一个文件，十张表。定义在 `prisma/schema.prisma`。
+SQLite，一个文件，十二张表。定义在 `prisma/schema.prisma`。
 
 ```mermaid
 erDiagram
@@ -206,6 +219,7 @@ erDiagram
   ModuleState ||..o{ Antibody : "moduleSlug，没有外键"
   ModuleState ||..o{ HoldoutCase : "moduleSlug，没有外键"
   ModuleState ||..o{ AuditEvent : "moduleSlug，没有外键"
+  PlaybookSession ||--o{ PlaybookStep : "sessionId"
 
   SystemState {
     int id PK "永远是 1"
@@ -312,9 +326,31 @@ erDiagram
     datetime verifiedAt "可空"
     boolean verifyOk "可空"
   }
+  PlaybookSession {
+    string id PK
+    datetime startedAt
+    datetime finishedAt "可空"
+    string playbook "五个剧本名之一"
+    string title
+    string inputSha "报告全文的 sha256"
+    int inputChars
+    string excerpt "开头 300 个字符，处理过"
+    string status "in_progress、completed、ended_with_failures"
+    string verdict "可空"
+    string glance "JSON：每一站的几行一览"
+  }
+  PlaybookStep {
+    string id PK
+    string sessionId FK
+    int ordinal
+    string station "四个站名之一"
+    string status "in_progress、completed、failed"
+    string output "JSON：这一站的结构化输出"
+    string report "Markdown"
+  }
 ```
 
-真正的外键只有两条：`ModuleState.tenantId` 和 `SensorReading.tenantId` 指向 `Tenant`。抗体、留出集、审计用 `moduleSlug` 这个字符串对应模块，数据库不强制。`SystemState` 和 `GovernanceProposal` 是独立的表。
+真正的外键只有三条：`ModuleState.tenantId` 和 `SensorReading.tenantId` 指向 `Tenant`，`PlaybookStep.sessionId` 指向 `PlaybookSession`。抗体、留出集、审计用 `moduleSlug` 这个字符串对应模块，数据库不强制。`SystemState` 和 `GovernanceProposal` 是独立的表。
 
 | 表 | 存什么 | 初始行数 | 谁写 |
 | --- | --- | --- | --- |
@@ -328,6 +364,8 @@ erDiagram
 | `GovernanceProposal` | 治理提案。`merged` 从来不会变成真 | 2 | 装入、范围扩张、每四个节拍、发现新分类器时写；人批准或驳回时改 `status` |
 | `PostureCheck` | 基本功体检的结果，每一项一行，同一次体检共用 `runId`。`detail` 只有数量和名字 | 0 | 每次体检写十行；`npm run basics -- prune --yes` 删掉过期的 |
 | `BackupRecord` | 账本快照的记录：文件名、sha256、行数、是否和账本同盘、恢复演练的结果 | 0 | `npm run basics -- backup` 写；演练后改 `verifiedAt` 和 `verifyOk` |
+| `PlaybookSession` | 防护剧本的每次会话：哪个剧本、报告的名字和 sha256（不存全文）、状态、结论、每一站的几行一览 | 0 | 每次会话写一行，做完时改状态 |
+| `PlaybookStep` | 会话里的每一站：结构化输出（JSON）和给人看的报告（Markdown） | 0 | 每一站开始时写、做完时改；随会话一起删 |
 
 审计里常见的 `action`：
 
@@ -343,6 +381,7 @@ erDiagram
 | `athena-dot` | `rank` | 注入守卫校准 |
 | `athena-dot` | `basics_check`、`security_audit` | 做了一次基本功体检；跑完一轮安全审计 |
 | `human` | `retention_prune` | 你在终端里清掉了过期记录 |
+| `human` | `playbook_run` | 跑了一次防护剧本 |
 | `human` | `kill_on`、`kill_off`、`gate_approve`、`gate_reject`、`gate_held`、`rollback`、`approved_by_human`、`rejected`、`seed` | 人在界面上做的事 |
 | `kill-switch` | `refused`、`tick_refused`、`rollback_refused`、`gate_refused` | 杀开关挡住的事 |
 
@@ -362,6 +401,9 @@ erDiagram
 | `POST /api/modules/<slug>/run` | — | `{status, domainState, gateReason}` | 跑那个模块一轮 |
 | `POST /api/signals` | `{shape}`，取 `cadence`、`tool_burst`、`scope_creep` | 这种形状会被分到哪个政策、哪个动作 | 无，只分类 |
 | `POST /api/tick` | — | `{refused, tick, slug, status}` | 推进一个节拍 |
+| `GET /api/playbook` | — | 六个剧本的定义和最近的会话 | 无 |
+| `GET /api/playbook?id=<会话编号>` | — | 一次会话：状态、结论、一览，以及每一站的报告 | 无 |
+| `POST /api/playbook` | `{playbook, text, title?}`，`text` 是报告的正文，最多 400,000 个字符；不收网址 | `{id, status, verdict, glance, proposalMade}` | 只读地读本机；写一次会话；起草了检测时加一条待决提案 |
 
 `state` 的形状：`{killSwitch, fitness, tick, catalogSize, pending}`。`mood` 取 `idle`、`watching`、`thinking`、`gated`、`kill`。
 
@@ -387,6 +429,7 @@ erDiagram
 | `ATHENA_CANARY_DIRS` | 空 | 额外放诱饵文件的文件夹，逗号分隔的绝对路径 |
 | `ATHENA_RETENTION_DAYS` | `180` | 审计账本保留多少天，30 到 3650。到期不会自动删 |
 | `ATHENA_HEADLESS_WATCH` | 开 | 设成 `0` 关掉服务自己每分钟一次的值守 |
+| `ATHENA_DECOYS` | 开 | 设成 `0` 关掉门口的假页面和对攻击框架默认用户代理的拒绝；计数和值守的发现照常 |
 | `NEXT_TELEMETRY_DISABLED` | 启动脚本设成 `1` | Next.js 的匿名使用统计 |
 
 ## 8. 命令
@@ -397,6 +440,7 @@ erDiagram
 | `npm run setup` | 第一次用：建 `.env`、建数据库、装演示数据。可以重复跑 |
 | `npm run dev` | 启动服务（开发模式），默认 `http://127.0.0.1:3030` |
 | `npm run build` 然后 `npm start` | 构建后以生产模式启动 |
+| `npm run serve` | 平时使用：先构建，再以生产模式启动。`npm run dev` 是开发模式，会给每个请求留着调试记录，内存只涨不落，连续跑几天会自己停掉，不适合一直开着 |
 | `npm run bot` | 打开桌面窗口 |
 | `npm run check` | 自检 |
 | `npm run eval` | 防御评测，只跑规则 |
@@ -407,6 +451,7 @@ erDiagram
 | `npx tsx scripts/warm-guard.ts` | 强制校准一次注入分类器并打印成绩 |
 | `npm run audit:security` | 本仓库安全审计的最近结果；加 `-- recon` 只做侦察，`-- hunt 4` 搜寻前 4 个单元，`-- import <目录>` 导入编程代理的运行 |
 | `npm run basics` | 基本功体检；加 `-- item <项>` 只看一项，`-- backup` 备份账本并做恢复演练，`-- verify` 再演练一次，`-- prune --yes` 删过期记录，`-- canary` 看诱饵文件 |
+| `npm run playbook` | 防护剧本；`-- protect <文件>` 一份威胁报告进、四个回答出，`-- extract`、`-- detect` 只跑前面的站，`-- paths`、`-- posture`、`-- investigate` 不用报告，`-- sessions` 和 `-- show <编号>` 看做过的会话 |
 
 ## 9. 自检和评测
 
@@ -424,6 +469,7 @@ erDiagram
 - 启动配置默认只绑回环。
 - 安全审计：改过的技能文件被拦下；台账和记录都过技能的校验器；没有执行结果的结论只能是「待验证」；只审计本仓库（详见 [SECURITY-AUDIT.zh.md](SECURITY-AUDIT.zh.md)）。
 - 基本功体检：端口和补丁输出的解析；密钥的值不出现在任何读数里；限速的假时钟测试；备份被改一个字节就过不了恢复演练；诱饵文件被改、被删、被改名都会触发；只有显式命令才删数据（详见 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md)）。
+- 防护剧本和门口：读报告时不把版本号当地址、不把普通链接当指标；读不到的读数不当成没有；回放在十二万行的日志上几秒内做完；草稿不被启用，只留一条待决提案；门口的记录里没有对方发来的一个字；门口的发现落在十五个动作之内（详见 [THREAT-PLAYBOOKS.zh.md](THREAT-PLAYBOOKS.zh.md)）。
 
 **评测**（`scripts/defense-eval.ts`）回答的是「好不好用」：把一批防守方会说的句子走一遍同样的判定，但不执行任何动作。句子、分组和测法见 [DEFENSE-EVAL.zh.md](DEFENSE-EVAL.zh.md)。
 

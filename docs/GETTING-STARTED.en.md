@@ -132,6 +132,8 @@ Save the file, press Ctrl + C in the terminal to stop Athena, run `npm run dev` 
 
 The name `.env` starts with a dot, so the file managers on macOS and Linux hide it by default. Opening it with the commands above is the easiest way.
 
+**If you mean to leave it running**: the `npm run dev` above suits a first try and changing the code. It is development mode, which keeps debugging records for every request; its memory only grows, and after some days of running it stops by itself (five and a half days when measured), and the watch stops with it. For everyday use run `npm run serve`: it builds once (half a minute more) and then starts in production mode, where the memory stays flat.
+
 ## 7. Your first conversation
 
 The left side of the page is the conversation list; the right side is the chat. Under the title there are two lines of small text:
@@ -314,12 +316,13 @@ The first time you run it, it first downloads Electron (about 158 MB compressed,
 | What you want to do | How |
 | --- | --- |
 | Stop | Press Ctrl + C in the terminal running `npm run dev` |
-| Start again | Go into the Athena folder and run `npm run dev` |
+| Start again | Go into the Athena folder and run `npm run serve` (`npm run dev` only while changing the code) |
 | Change the port | Write `ATHENA_PORT=3777` in `.env` and restart |
-| Update to the latest version | Stop Athena, then run `git pull`, `npm install` and `npm run setup` in that order, then `npm run dev`. If you used the ZIP, download it again |
+| Update to the latest version | Stop Athena, then run `git pull`, `npm install` and `npm run setup` in that order, then `npm run serve`. If you used the ZIP, download it again |
 | Reset the demo ledger to its initial state | Stop, delete `prisma/dev.db`, run `npm run setup` |
 | Check whether the code has been broken | `npm run check`; if the last line starts with `self-check ok`, all is well |
 | Give this computer a basics check | Say 「体检」 to Athena, or run `npm run basics`. It only reads and changes no setting (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)) |
+| Set a threat report against this computer | Open the console page 「防护剧本」 (playbooks) and paste the text of the article, or run `npm run playbook -- protect report.txt`. It only reads, fetches no address and switches no detection on (see [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md)) |
 | Back up Athena's ledger | Add a line `ATHENA_BACKUP_DIR=…` to `.env`, pointing at a folder on another disk, then run `npm run basics -- backup`. It also runs a restore drill |
 | Uninstall | Stop, delete the whole Athena folder, then delete the state folder: `%LOCALAPPDATA%\athena` on Windows, `~/.local/state/athena` on Linux (the breaker does not run on macOS, so there is usually no such folder there). Remove installed models with `ollama rm model-name` |
 
@@ -334,6 +337,7 @@ The first time you run it, it first downloads Electron (about 158 MB compressed,
 | The first `npm run bot` says `Electron failed to install correctly` | The network dropped while Electron was downloading | Switch to another network, run `node node_modules/electron/install.js`, then `npm run bot` |
 | `npm run setup` says `"prisma" is not installed` | The dependencies are not installed yet | Run `npm install` first |
 | `address already in use` | The port is taken by another program | Change the port in `.env` as described in section 6 |
+| After some days Athena stopped by itself, and the last lines in the terminal say `JavaScript heap out of memory` | It was started with `npm run dev`. Development mode keeps debugging records for every request and its memory only grows | Start it with `npm run serve`. When the memory reaches six tenths of its limit, the chat also says so beforehand |
 | The browser shows only one line: `{"error":"这个地址不是本机回环名……"}` (this address is not a local loopback name…) | The page was opened with an address other than `127.0.0.1` or `localhost` | Open it with http://127.0.0.1:3030 |
 | You sent a message, and after 45 seconds it shows `这一轮没有返回。直接说对方这一手。` (nothing came back this round; just state the opponent's move) | The server stopped, or the model is too slow | Check whether the terminal running `npm run dev` is still there; if it is, send the message again |
 | `本机模型还在加载……` (the local model is still loading…) | The local model has just been woken up | Wait a few seconds and send it again |

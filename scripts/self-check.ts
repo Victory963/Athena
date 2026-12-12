@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { checkSecurityAudit } from "./self-check-audit";
 import { checkBasics } from "./self-check-basics";
+import { checkPlaybook } from "./self-check-playbook";
 import { MODULES, moduleBySlug } from "../src/lib/os/catalog";
 import {
   ARTEX_MOVES,
@@ -505,9 +506,10 @@ async function main() {
 
   await checkSecurityAudit();
   await checkBasics(prisma);
+  await checkPlaybook(prisma);
 
   await prisma.$disconnect();
-  console.log("self-check ok: 22 modules, closed catalog 15, signal gates hold, ARTEX profile read-only, triage + guard + readings hold, security audit holds, basics check holds");
+  console.log("self-check ok: 22 modules, closed catalog 15, signal gates hold, ARTEX profile read-only, triage + guard + readings hold, security audit holds, basics check holds, playbooks hold");
 }
 
 main();

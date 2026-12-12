@@ -37,7 +37,7 @@ Athena/
 │   ├── preload.cjs               exposes only three methods: hide, list screens, choose a screen
 │   └── launch-config.cjs         the single source of the listen address and port (command line first, then .env)
 ├── prisma/
-│   ├── schema.prisma             definitions of the ten tables
+│   ├── schema.prisma             definitions of the twelve tables
 │   ├── seed.ts                   loads the demo data
 │   └── migrations/               SQL that creates the tables
 ├── scripts/
@@ -48,9 +48,12 @@ Athena/
 │   ├── security-audit.ts         npm run audit:security: security audit of this repository
 │   ├── basics.ts                 npm run basics: the basics check, ledger backup, canary files
 │   ├── rate-limit.cjs            request limits used by the front server
+│   ├── door-watch.cjs            the front server's door: decoy addresses, slow answers, the fake credential, the per-day record
 │   ├── self-check-basics.ts      the basics-check part of the self-check
+│   ├── playbook.ts               npm run playbook: the playbooks
+│   ├── self-check-playbook.ts    the playbooks-and-door part of the self-check
 │   ├── basics-eval.ts            npm run eval:basics: the routing check for the basics check and for reports
-│   ├── basics-eval-set.ts        the held-out sets, written blind and frozen, three of them
+│   ├── basics-eval-set.ts        the held-out sets, written blind and frozen, four of them
 │   ├── defense-eval.ts           npm run eval: defensive evaluation
 │   ├── defense-eval-set.ts       the lines used by the evaluation
 │   ├── warm-guard.ts             forces one calibration of the injection classifier, run by hand
@@ -69,6 +72,7 @@ Athena/
     │   │   ├── audit/            audit ledger
     │   │   ├── security-audit/   security-audit runs (read-only)
     │   │   ├── basics/           basics-check results (read-only)
+    │   │   ├── playbooks/        the playbooks: start, four columns at a glance, reports, sessions so far
     │   │   ├── overview/  architecture/  swot/  roadmap/
     │   ├── lp/[lang]/            introduction pages in three languages
     │   └── api/
@@ -77,6 +81,7 @@ Athena/
     │       ├── audit/export/     read-only: audit export
     │       ├── kill/             presses or releases the kill switch
     │       ├── kill/on/          can only engage the kill switch; never limited
+    │       ├── playbook/         the playbooks: list, one session, start one
     │       ├── governance/       approves or rejects governance proposals
     │       ├── modules/[slug]/run/  runs one module
     │       ├── signals/          only classifies one demo shape
@@ -101,21 +106,21 @@ Local files that do not go into the repository: `.env`, `prisma/dev.db`, `.cache
 
 ## 3. Code map: `src/lib/os/`
 
-All the defensive logic is in this directory: twenty files.
+All the defensive logic is in this directory.
 
 | File | Lines | Responsibility | Main exports |
 | --- | --- | --- | --- |
 | `constitution.ts` | 306 | The constitution: the fifteen actions, twenty forbidden items, action effects, fitness, policy shapes, the six layers of law | `CLOSED_ACTUATORS`, `FORBIDDEN`, `EFFECTS`, `fitnessOf`, `inferPolicy`, `reviewCall`, `planMtd` |
 | `catalog.ts` | 505 | Definitions of the twenty-two modules and the seven demo tenants | `MODULES`, `TENANTS`, `moduleBySlug` |
 | `engine.ts` | 751 | The execution engine: observe, infer, propose, evaluate, promote or gate, roll back, tick, kill switch, governance | `executeLoop`, `tickSim`, `decide`, `evaluateDecision`, `rollbackModule`, `resolveGate`, `setKill`, `decideGovernance` |
-| `dot-mind.ts` | 788 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
+| `dot-mind.ts` | 801 | Which intent a line belongs to; the refusal gate; all the fixed replies | `parseIntent`, `isOffenseRequest`, `asksToSeeHost`, `speak…` |
 | `triage.ts` | 777 | Telemetry triage: the two-cue rules, the question check, the routine check, validation of the model's readings | `matchSymptom`, `isQuestionOnly`, `readsAsRoutine`, `worthAsking`, `readSuggestion`, `sharedRun`, `TRIAGE_SYSTEM` |
 | `adversary-artex.ts` | 208 | The ARTEX adversary profile: read-only fingerprints and the matching moves | `readArtexMove`, `isArtexQuery`, `speakArtexProfile` |
 | `upgrade.ts` | 142 | Turns a line into a move; software root of trust; patch gate; synthetic self-play | `readOpponentMove`, `attest`, `selfPlay`, `upgradeBoard` |
 | `model-stack.ts` | 343 | The five-seat model stack: who is on duty, which seat to choose, how to ask | `stackBoard`, `askDefender`, `askLocalSeat`, `askLocalSeatDetailed`, `chooseLightModel`, `pickLane`, `isUncensored`, `isOffenseTool` |
 | `glm-resident.ts` | 233 | The Zhipu GLM channel; identity check of the local GLM server; register of the GLM-5.2 weights | `askGlm`, `glmStatus`, `localGlmReady` |
 | `prompt-rules.ts` | 197 | The two kinds of question in the chat prompt, and the rules that must always be kept; validation of the whole reply and of each sentence | `CHAT_KINDS`, `SEAT_RULES`, `vetReply`, `groundReply`, `unsupportedClaim` |
-| `local-breaker.ts` | 755 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
+| `local-breaker.ts` | 767 | The local breaker: readings on Windows and Linux, decision, baseline, firewall rule | `readLocalBreaker`, `decideBreaker`, `noteBaseline`, `holdOutbound`, `blockPublicSource`, `parseAuthLines` |
 | `host-sense.ts` | 205 | Host sensing: process count, listening ports, memory, disk | `senseHost`, `hostPolicyHint`, `parseSsListeners` |
 | `guard-roster.ts` | 130 | The closed roster of injection guards, the local lexicon, the frozen holdout, the on-duty record | `lexiconLabel`, `GUARD_HOLDOUT`, `admitRepo`, `readPin` |
 | `guard-rank.ts` | 191 | Loads classifiers, ranks them on the holdout, turns new classifiers on the Hub into proposals | `activeGuardLabel`, `rankGuards` |
@@ -131,14 +136,22 @@ All the defensive logic is in this directory: twenty files.
 | `basics/exposure.ts` | 374 | This computer's own listening ports: reading, classifying, ranking by "impact × reach" | `readExposure`, `rankExposure`, `parseSsProcesses`, `parseWindowsListeners` |
 | `basics/patch.ts` | 295 | Patch reading and grade; remembers since when updates have waited | `readPatch`, `gradePatch`, `notePending` |
 | `basics/backup.ts` | 395 | Ledger snapshot, sha256 manifest, optional encryption, restore drill, backup posture | `createBackup`, `verifyBackup`, `backupPosture` |
-| `basics/canary.ts` | 473 | Canary files and their record: planting, checking, resetting, the trip decision file by file | `plantCanaries`, `checkCanaries`, `canaryDecision` |
+| `basics/canary.ts` | 488 | Canary files and their record: planting, checking, resetting, the trip decision file by file | `plantCanaries`, `checkCanaries`, `canaryDecision` |
 | `basics/credentials.ts` | 469 | Credential checks on `.env`, the build output and the source; names and locations only | `readCredentials`, `scanSourceSecrets`, `findBundleLeaks` |
 | `basics/coverage.ts` | 112 | The hourly watch record | `noteBeat`, `readCoverage` |
 | `basics/retention.ts` | 80 | Retention reading; the explicit clean-up | `readRetention`, `pruneExpired` |
 | `basics/metrics.ts` | 73 | The three quality numbers | `readMetrics`, `speakMetrics` |
 | `basics/remote-login.ts` | 349 | SSH and Remote Desktop settings | `readRemoteLogin`, `parseSshd` |
-| `basics/notices.ts` | 233 | What the watch found: facts only, the sentence is built by the code, a name is spoken only when the settings or the ledger know it | `queueNotice`, `takeNotices`, `speakNotice` |
+| `basics/notices.ts` | 251 | What the watch found: facts only, the sentence is built by the code, a name is spoken only when the settings or the ledger know it | `queueNotice`, `takeNotices`, `speakNotice` |
 | `basics/atomic.ts` | 21 | Atomic writes of state files: write a temporary file, then rename it | `writeAtomic` |
+| `playbook/index.ts` | 283 | The playbooks: the six definitions, running the stations in order, writing the session and the pending proposal | `PLAYBOOKS`, `runPlaybook`, `speakGlance`, `listSessions`, `loadSession` |
+| `playbook/attack.ts` | 158 | 66 ATT&CK techniques (ids, names and tactics from MITRE's data), the "thing on the defender's side" each maps to, and the cue that finds it | `TECHNIQUES`, `techniqueById`, `SURFACE_LABEL` |
+| `playbook/threat-intel.ts` | 419 | Station one: reads actors, tools, indicators and techniques out of a text; values from the report are written so they cannot be clicked | `extractThreatIntel`, `reportThreatIntel`, `refang` |
+| `playbook/recon.ts` | 352 | Station two: from this computer's configuration alone, the comparison, the candidates and the paths under takeover | `readHostFacts`, `assessExposure`, `reportRecon` |
+| `playbook/detect.ts` | 818 | Station three: what is already watched, the nine drafts and their Sigma rules, log parsing, replay, ratings | `authorDetections`, `readHistory`, `sprayThenSuccess`, `parseAuthEvents`, `parseAccessLog` |
+| `playbook/posture.ts` | 179 | Station four: score, order, verdict, the list of what could not be read | `prioritise`, `scoreOf`, `verdictOf` |
+| `playbook/investigate.ts` | 174 | One more station: puts a finding of the watch back into its context, reading Athena's own audit ledger only | `readFindings`, `parseFindingRow`, `investigate`, `reportInvestigation` |
+| `playbook/door.ts` | 125 | Reads the door's record into findings for the watch, on modules that already exist | `readDoorSigns`, `decideDoor`, `doorAnswers` |
 | `signals.ts` | 62 | Classification of the three demo shapes | `classifySignal` |
 | `seed-all.ts` | 112 | Loads the demo data, only once | `seedAll` |
 | `dot-ideas.ts` | 181 | The content of the two fixed replies 「第一性原理」 (first principles) and 「创意」 (ideas) | `PRINCIPLES`, `DOT_IDEAS` |
@@ -197,7 +210,7 @@ POST /api/bot {watch: true}
 
 ## 5. Database
 
-SQLite: one file, ten tables. They are defined in `prisma/schema.prisma`.
+SQLite: one file, twelve tables. They are defined in `prisma/schema.prisma`.
 
 ```mermaid
 erDiagram
@@ -206,6 +219,7 @@ erDiagram
   ModuleState ||..o{ Antibody : "moduleSlug, no foreign key"
   ModuleState ||..o{ HoldoutCase : "moduleSlug, no foreign key"
   ModuleState ||..o{ AuditEvent : "moduleSlug, no foreign key"
+  PlaybookSession ||--o{ PlaybookStep : "sessionId"
 
   SystemState {
     int id PK "always 1"
@@ -312,9 +326,31 @@ erDiagram
     datetime verifiedAt "nullable"
     boolean verifyOk "nullable"
   }
+  PlaybookSession {
+    string id PK
+    datetime startedAt
+    datetime finishedAt "nullable"
+    string playbook "one of the five playbook names"
+    string title
+    string inputSha "sha256 of the whole report"
+    int inputChars
+    string excerpt "first 300 characters, made inert"
+    string status "in_progress, completed, ended_with_failures"
+    string verdict "nullable"
+    string glance "JSON: a few lines per station"
+  }
+  PlaybookStep {
+    string id PK
+    string sessionId FK
+    int ordinal
+    string station "one of the four station names"
+    string status "in_progress, completed, failed"
+    string output "JSON: the station's structured output"
+    string report "Markdown"
+  }
 ```
 
-There are only two real foreign keys: `ModuleState.tenantId` and `SensorReading.tenantId` point to `Tenant`. Antibodies, holdout cases and audit events are tied to a module through the `moduleSlug` string, which the database does not enforce. `SystemState` and `GovernanceProposal` are standalone tables.
+There are only three real foreign keys: `ModuleState.tenantId` and `SensorReading.tenantId` point to `Tenant`, and `PlaybookStep.sessionId` points to `PlaybookSession`. Antibodies, holdout cases and audit events are tied to a module through the `moduleSlug` string, which the database does not enforce. `SystemState` and `GovernanceProposal` are standalone tables.
 
 | Table | What it stores | Initial rows | Who writes it |
 | --- | --- | --- | --- |
@@ -328,6 +364,8 @@ There are only two real foreign keys: `ModuleState.tenantId` and `SensorReading.
 | `GovernanceProposal` | Governance proposals. `merged` never becomes true | 2 | Written when the demo data is loaded, on a scope expansion, every four ticks, and when a new classifier is found; `status` changes when a person approves or rejects |
 | `PostureCheck` | Results of the basics check, one row per item; the rows of one check share `runId`. `detail` holds counts and names only | 0 | Ten rows per check; `npm run basics -- prune --yes` deletes the expired ones |
 | `BackupRecord` | A record per ledger snapshot: file name, sha256, row count, whether it sat on the ledger's disk, the result of the restore drill | 0 | Written by `npm run basics -- backup`; the drill sets `verifiedAt` and `verifyOk` |
+| `PlaybookSession` | One session of a playbook: which playbook, the report's name and sha256 (the text is not stored), status, verdict, a few lines per station | 0 | One row per session; the status is set when it ends |
+| `PlaybookStep` | One station of a session: its structured output (JSON) and the report for a person (Markdown) | 0 | Written when a station starts and updated when it ends; deleted with its session |
 
 Common `action` values in the audit:
 
@@ -343,6 +381,7 @@ Common `action` values in the audit:
 | `athena-dot` | `rank` | Injection guard calibration |
 | `athena-dot` | `basics_check`, `security_audit` | A basics check was run; a security-audit run finished |
 | `human` | `retention_prune` | You deleted expired records in the terminal |
+| `human` | `playbook_run` | A playbook was run |
 | `human` | `kill_on`, `kill_off`, `gate_approve`, `gate_reject`, `gate_held`, `rollback`, `approved_by_human`, `rejected`, `seed` | Things a person did in the interface |
 | `kill-switch` | `refused`, `tick_refused`, `rollback_refused`, `gate_refused` | Things the kill switch blocked |
 
@@ -362,6 +401,9 @@ All APIs are on the loopback address only, and every request passes the request 
 | `POST /api/modules/<slug>/run` | — | `{status, domainState, gateReason}` | Runs that module for one round |
 | `POST /api/signals` | `{shape}`, one of `cadence`, `tool_burst`, `scope_creep` | Which policy and which action that shape would be assigned to | None; classification only |
 | `POST /api/tick` | — | `{refused, tick, slug, status}` | Advances one tick |
+| `GET /api/playbook` | — | The six playbooks and the latest sessions | None |
+| `GET /api/playbook?id=<session id>` | — | One session: status, verdict, the at-a-glance lines, and the report of each station | None |
+| `POST /api/playbook` | `{playbook, text, title?}`; `text` is the report itself, at most 400,000 characters; an address is not taken | `{id, status, verdict, glance, proposalMade}` | Reads this machine, read-only; writes one session; adds one pending proposal when detections were drafted |
 
 The shape of `state`: `{killSwitch, fitness, tick, catalogSize, pending}`. `mood` is one of `idle`, `watching`, `thinking`, `gated`, `kill`.
 
@@ -387,6 +429,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `ATHENA_CANARY_DIRS` | empty | Extra folders that get canary files; comma-separated absolute paths |
 | `ATHENA_RETENTION_DAYS` | `180` | How many days the audit ledger is kept, 30 to 3650. Nothing is deleted automatically |
 | `ATHENA_HEADLESS_WATCH` | on | Set to `0` to turn off the server's own once-a-minute watch |
+| `ATHENA_DECOYS` | on | Set to `0` to turn off the fake pages at the door and the refusal of the attack framework's default user agent; counting and the watch's findings go on |
 | `NEXT_TELEMETRY_DISABLED` | Set to `1` by the start scripts | Next.js's anonymous usage statistics |
 
 ## 8. Commands
@@ -397,6 +440,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npm run setup` | First use: creates `.env`, creates the database, loads the demo data. It can be run again |
 | `npm run dev` | Starts the server (development mode), by default at `http://127.0.0.1:3030` |
 | `npm run build`, then `npm start` | Builds, then starts in production mode |
+| `npm run serve` | For everyday use: builds, then starts in production mode. `npm run dev` is development mode, which keeps debugging records for every request; its memory only grows and it stops by itself after some days, so it is not for leaving running |
 | `npm run bot` | Opens the desktop window |
 | `npm run check` | Self-check |
 | `npm run eval` | Defensive evaluation, rules only |
@@ -407,6 +451,7 @@ Everything goes in `.env`, and all of it may be left empty (except the database 
 | `npx tsx scripts/warm-guard.ts` | Forces one calibration of the injection classifier and prints the scores |
 | `npm run audit:security` | The latest security-audit run of this repository; add `-- recon` for reconnaissance only, `-- hunt 4` to hunt the first 4 units, `-- import <dir>` to import a coding agent's run |
 | `npm run basics` | The basics check; add `-- item <item>` for one item, `-- backup` to back up the ledger and run the restore drill, `-- verify` to run the drill again, `-- prune --yes` to delete expired records, `-- canary` to look at the canary files |
+| `npm run playbook` | The playbooks; `-- protect <file>` takes one threat report in and gives four answers, `-- extract` and `-- detect` run only the earlier stations, `-- paths`, `-- posture` and `-- investigate` need no report, `-- sessions` and `-- show <id>` show the sessions so far |
 
 ## 9. Self-check and evaluation
 
@@ -424,6 +469,7 @@ The **self-check** (`scripts/self-check.ts`) is deterministic and needs neither 
 - the launch configuration binds only to loopback by default.
 - the security audit: a changed skill file is refused; the ledger and the records pass the skill's validators; a conclusion without an execution result can only be needs_validation; only this repository is audited (see [SECURITY-AUDIT.en.md](SECURITY-AUDIT.en.md)).
 - the basics check: parsing of port and patch output; key values appear in no reading; the limiter under a fake clock; a backup changed by one byte fails the restore drill; a canary file that is changed, deleted or renamed trips; data is deleted only on the explicit command (see [AI-ERA-BASICS.en.md](AI-ERA-BASICS.en.md)).
+- the playbooks and the door: a version number is not read as an address and an ordinary link is not an indicator; a reading that could not be taken is not treated as nothing there; the replay finishes within seconds on a log of 120,000 lines; drafts are never switched on and leave one pending proposal; the door's record holds not a word the caller sent; the door's findings stay within the fifteen actions (see [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md)).
 
 The **evaluation** (`scripts/defense-eval.ts`) answers the question "is it actually useful": it runs a batch of lines a defender would say through the same decisions, but executes no action. For the lines, the groups and how they are measured, see [DEFENSE-EVAL.en.md](DEFENSE-EVAL.en.md).
 

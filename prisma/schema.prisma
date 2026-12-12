@@ -132,3 +132,41 @@ model BackupRecord {
   verifiedAt DateTime?
   verifyOk   Boolean?
 }
+
+/// One run of a playbook: a threat report in, four stations' reports out.
+/// The record of a run is written once and not edited afterwards. It keeps
+/// what was found, a short excerpt of the input and its sha256; the article
+/// itself is not stored.
+model PlaybookSession {
+  id         String         @id @default(cuid())
+  startedAt  DateTime       @default(now())
+  finishedAt DateTime?
+  playbook   String
+  title      String
+  inputSha   String
+  inputChars Int
+  excerpt    String         @default("")
+  status     String
+  verdict    String?
+  glance     String         @default("{}")
+  steps      PlaybookStep[]
+
+  @@index([startedAt])
+}
+
+/// What one station of a run returned: the structured result and the report
+/// the owner reads.
+model PlaybookStep {
+  id         String          @id @default(cuid())
+  sessionId  String
+  session    PlaybookSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  ordinal    Int
+  station    String
+  status     String
+  startedAt  DateTime?
+  finishedAt DateTime?
+  output     String          @default("{}")
+  report     String          @default("")
+
+  @@index([sessionId, ordinal])
+}

@@ -26,6 +26,7 @@
 | 用途 | `main` ブランチにあるアーカイブ（第 3 節を参照）を、読み取り専用で分解しました。使った機能：`open_binary`、`inspect_artifact`、`extract_artifact`、`analyze_javascript_application` |
 | 証拠の番号 | アーカイブの検査 `ev_6675ab14…`、展開 `ev_9aa08a3f…`、管理画面の JavaScript グラフ `ev_34c816b4…` |
 | 使っていないもの | ランタイムの計装、デバッガー、パケットキャプチャなどの機能は、どれも使っていません。アーカイブの中のプログラムは、一つも実行していません |
+| 2026-12-01 の追記 | 7.0.0（MIT）を 6.8.0 と並べて入れ、同じアーカイブをもう一度静的に棚卸しし、Microsoft の記事が挙げる二つの既定のユーザーエージェントを確かめました。今回も中身は一つも実行していません（[THREAT-PLAYBOOKS.ja.md](THREAT-PLAYBOOKS.ja.md) の第 3 節） |
 
 ## 3. 分析した材料：ARTEX のアーカイブ
 
@@ -201,6 +202,19 @@ Athena は、下の表にある生成モデルを、どれも自動ではダウ�
 | Anthropic「Assessing Claude Mythos Preview's cybersecurity capabilities」（2026-04-07）と Glasswing の進捗報告（2026-05-22） | https://www.anthropic.com/research/mythos-preview · https://www.anthropic.com/news/glasswing-initial-update | 「修正が発見に追いつかない」という背景 | 一次、読了 |
 | 3 つのコーディングエージェントの公式の導入ガイド | https://code.claude.com/docs/en/quickstart · https://learn.chatgpt.com/docs/codex/cli · https://dev.meta.ai/docs/quickstart | 導入ガイドのリンク | 2026-11-16 に一つずつ開いて確認 |
 
-## 13. Athena 自身のライセンス
+## 13. 2026-12-01 の調査：Microsoft Perception と防護プレイブック
+
+防護プレイブックのための調査で、何を読み、何を読まず、何が外からは分からないかは、[THREAT-PLAYBOOKS.ja.md](THREAT-PLAYBOOKS.ja.md) の第 2 節と第 3 節に書いています。ここには、設計を決めた原文とデータだけを挙げます。今回も、攻撃データセット、エクスプロイトコード、ペイロード、ジェイルブレイクのコーパスは使っておらず、逆コンパイルも回避も一切していません。
+
+| 資料 | アドレス | どこで使ったか | 確認 |
+| --- | --- | --- | --- |
+| Microsoft「Defending against ARTEX with Microsoft Perception」（2026-11-29） | https://www.microsoft.com/en-us/security/blog/2026/11/29/defending-against-artex-with-microsoft-perception/ | 四つの工程の順番、それぞれが答えること、二回の実演の出力の形 | 一次情報、読了。六つの図も確認 |
+| Microsoft「What defenders need to know about ARTEX, the agentic AI framework threat actors abuse」（2026-11-25） | https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/ | 二つの既定のユーザーエージェント、ホスト上の兆候、ハンティングのしきい値、欺瞞の手法：九本の下書きと戸口の根拠 | 一次情報、読了 |
+| Microsoft Learn の agentic-security の節、およそ二十ページ | https://learn.microsoft.com/en-us/security/agentic-security/ | プレイブック、セッション、承認、四つのエージェントがそれぞれ明記している限界 | 一次情報、読了。読んでいないページはそのページの 2.1 に記載 |
+| MITRE ATT&CK Enterprise 20.1（2026-11-05）の公開データ | https://github.com/mitre-attack/attack-stix-data · https://attack.mitre.org/ | 技術の表 66 項目の番号、名称、戦術 | 一次データ。利用条件に従って転載：© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation. |
+| Sigma のルール形式の仕様 | https://github.com/SigmaHQ/sigma-specification | 検出の下書きの書き方（ルールと相関ルール） | 一次情報 |
+| craft-anything 0.6.1（クリーンルームモード） | https://github.com/storytold/craft-anything | 公開ページを開き、結論ごとに証拠の番号を記録。ライセンス：パッケージに MIT と Apache-2.0 の二つが同梱 | 本機のパッケージで確認。どのアカウントにもサインインしていない |
+
+## 14. Athena 自身のライセンス
 
 リポジトリには今のところ `LICENSE` ファイルがなく、`package.json` にも `license` フィールドがありません（GitHub のメタデータでもライセンスは空です。確認済み）。ライセンスがない場合、一般的な著作権のルールでは、ほかの人には使用、改変、再配布の権利が明示的には与えられていません。オープンソースにするなら、リポジトリの所有者がライセンスを一つ選ぶ必要があります。Athena を再配布するときは、第 7 節にある各依存パッケージのライセンス表示も、一緒に残す必要があります。
