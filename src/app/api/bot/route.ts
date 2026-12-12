@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "v8";
 import path from "path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -60,6 +61,10 @@ import {
   unclaimBreaker,
   type BreakerDecision,
 } from "@/lib/os/local-breaker";
+import { listSessions, runPlaybook, sessionClock, speakGlance, type Glance, type PlaybookName, type SessionStatus } from "@/lib/os/playbook";
+import { memoryNote } from "@/lib/os/memory-note";
+import { decideDoor, doorHoldsOutbound, doorSignOf, readDoorSigns } from "@/lib/os/playbook/door";
+import type { Verdict } from "@/lib/os/playbook/posture";
 import { readOpponentMove, reviewCall } from "@/lib/os/upgrade";
 import { ACTUATOR_LABEL, fitnessOf, planMtd, type PolicyClass } from "@/lib/os/constitution";
 
@@ -78,6 +83,29 @@ export const dynamic = "force-dynamic";
 let pendingMove: { move: Move; at: number; typed?: boolean } | null = null;
 const PENDING_TTL_MS = 3 * 60 * 1000;
 const SAYS_CONFIRM = /^(确认|确定|確認(します)?|確定|按这个(处理|来)|就这么办|落刀|confirm)[!！。.\s]*$/i;
+/**
+ * The playbooks from the chat. A threat report is never taken here (the page and the terminal take
+ * it); the chat says how, shows the last run, or runs the one playbook that needs no report.
+ */
+async function playbookAnswer(ask: "paths" | "last" | "how" | "investigate"): Promise<DotSpeech> {
+  const how = "防护剧本：给一份威胁报告，得到四个回答（对方做了什么、我暴露吗、我看得见吗、先修什么）。报告的正文在控制台的「防护剧本」页贴进去，或者在终端运行 npm run playbook -- protect 报告.txt。对话里不收报告：报告里会点名攻击工具，那样的话在这里一律被拒绝。";
+  if (ask === "paths") {
+    // Asked for by name: the owner's consent to read this machine's own configuration.
+    const port = Number(process.env.ATHENA_LISTEN_PORT);
+    const result = await runPlaybook({ prisma, name: "identify-attack-paths", athenaPort: Number.isInteger(port) && port > 0 ? port : null });
+    return { mood: "watching", intent: "playbook", text: `${speakGlance(result)}\n完整的报告在控制台的「防护剧本」页${result.id ? `（会话 ${result.id}）` : ""}。` };
+  }
+  if (ask === "investigate") {
+    // Reads Athena's own audit ledger only: no reading of this machine is taken.
+    const result = await runPlaybook({ prisma, name: "investigate-findings" });
+    return { mood: "watching", intent: "playbook", text: `${speakGlance(result)}\n完整的报告（前后一天的时间线、先核对什么）在控制台的「防护剧本」页${result.id ? `（会话 ${result.id}）` : ""}。` };
+  }
+  const last = (await listSessions(prisma, 1))[0];
+  if (!last) return { mood: "idle", intent: "playbook", text: `${how}\n还没有做过会话。` };
+  const told = speakGlance({ title: last.title, status: last.status as SessionStatus, verdict: last.verdict as Verdict | null, glance: JSON.parse(last.glance) as Glance, playbook: last.playbook as PlaybookName });
+  return { mood: "idle", intent: "playbook", text: ask === "last" ? `最近一次（${sessionClock(last.startedAt)}）：\n${told}` : `${how}\n\n最近一次：\n${told}` };
+}
+
 /** A typed line is a few sentences. Anything longer is cut before it is read: every rule below reads the whole line. */
 const MESSAGE_MAX = 8000;
 
@@ -96,6 +124,8 @@ let lastWatch: WatchReading | null = null;
  * fallback for when that file cannot be written.
  */
 let unseenNotices: string[] = [];
+/** When the owner was last told that memory is running out. Said once an hour at most. */
+let memorySaidAt = 0;
 const fullSentences = new Map<string, string>();
 
 /** How many findings one reading acts on. Each is a cut on the ledger; what is left over is still there for the next reading. */
@@ -397,7 +427,9 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
   // The burst of failed sign-ins is only in view for a minute, so it goes ahead of what stays in view
   // (an account, a task, a start item): taken one per reading, it used to be gone before its turn came.
   const decided = decideBreakers(reading);
-  const others = [...decided.filter((item) => item.kind === "logon"), ...decided.filter((item) => item.kind !== "logon")];
+  // What the front server noticed at Athena's own door goes through the same steps as every other finding.
+  const door = decideDoor(await readDoorSigns(stateDir()).catch(() => []));
+  const others = [...decided.filter((item) => item.kind === "logon"), ...door, ...decided.filter((item) => item.kind !== "logon")];
   // The readings above can take seconds. The kill switch is looked at again before anything is done,
   // so a press made in the meantime is honoured.
   const state = trips.length || others.length ? await snapshot() : before;
@@ -410,13 +442,16 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
       sig: findingSig(decision.signature),
       ...(where ? { where } : {}),
       ...(decision.kind !== "canary" ? { subject: decision.subject } : {}),
+      // The door was only counting (ATHENA_DECOYS=0): the notice must not say a decoy page was served or a caller refused.
+      ...(decision.kind === "door" && decision.counted ? { block: "skipped" as const } : {}),
     };
   };
   // Every finding leaves a row in the audit ledger, cut or not. The row carries the finding's short
   // hash: a name read back from the notice file later is spoken only if the ledger knows that hash.
   const record = (decision: BreakerDecision, note: string) =>
     prisma.auditEvent.create({
-      data: { actor: "athena-dot", moduleSlug: decision.slug, action: "local_breaker", detail: `${decision.kind} ${note} sig=${findingSig(decision.signature)}`.slice(0, 240) },
+      // For a sign at the door the row says which of the four it was: one of Athena's own fixed words, never a caller's.
+      data: { actor: "athena-dot", moduleSlug: decision.slug, action: "local_breaker", detail: `${decision.kind} ${decision.kind === "door" ? `sign=${doorSignOf(decision.subject) ?? "unknown"} ` : ""}${note} sig=${findingSig(decision.signature)}`.slice(0, 240) },
     });
 
   if (state.killSwitch) {
@@ -465,13 +500,16 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
       const blocked = block === "blocked";
       // The other breaker findings can change this computer (a firewall rule). A canary trip changes
       // nothing here, so its cut carries the usual note that it is a line on the demo ledger.
-      const speech = await engage({ policy: decision.policy, slug: decision.slug, seen: decision.seen }, { releaseBudget: false, ledgerNote: decision.kind === "canary" });
+      const speech = await engage({ policy: decision.policy, slug: decision.slug, seen: decision.seen }, { releaseBudget: false, ledgerNote: decision.kind === "canary" || decision.kind === "door" });
       if (speech.mood === "kill") {
         await release();
         continue;
       }
       await rememberBreaker(decision);
-      holdOutbound(10 * 60 * 1000);
+      // Three of the four signs at the door can be set off by any web page in the owner's browser:
+      // they are said and cut on the ledger, but they do not switch the outside model seats off.
+      const holds = decision.kind !== "door" || doorHoldsOutbound(decision.subject);
+      if (holds) holdOutbound(10 * 60 * 1000);
       const net = decision.blockIp
         ? blocked
           ? "已挡住该来源的入站，三十分钟后、我下一次读数时撤掉。"
@@ -482,9 +520,9 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
               : "这台系统上我不写防火墙规则，只记下了来源。"
         : "";
       // The task, start-item and credential facts already say nothing was deleted; say it once.
-      const kept = decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
+      const kept = decision.kind === "door" || decision.fact.includes("没有删除") ? "" : "没有删除账户或任务。";
       told.push({
-        text: `${decision.fact}${net}对外模型调用先停。${speech.text}${kept}`,
+        text: `${decision.fact}${net}${holds ? "对外模型调用先停。" : ""}${speech.text}${kept}`,
         finding: {
           // engage() answers "gated" when it made no cut.
           ...factsOf(decision, tripped, speech.mood !== "gated"),
@@ -570,6 +608,12 @@ async function readWatchNow(headless: boolean, ack: string[] | null): Promise<Ne
     if (unseenNotices.length) {
       text = [...unseenNotices, text].filter(Boolean).join("\n");
       unseenNotices = [];
+    }
+    // The development server only ever gains memory. A page that is open is told before it runs out.
+    const pressure = memoryNote({ heapUsed: process.memoryUsage().heapUsed, limit: getHeapStatistics().heap_size_limit, dev: process.env.NODE_ENV !== "production" });
+    if (pressure && Date.now() - memorySaidAt > 60 * 60 * 1000) {
+      memorySaidAt = Date.now();
+      text = [pressure, text].filter(Boolean).join("\n");
     }
   }
   return NextResponse.json({
@@ -672,6 +716,7 @@ export async function POST(request: Request) {
     const worst = report.items.some((item) => item.grade === "action") ? "gated" : "watching";
     speech = { mood: worst, intent: "basics", text: speakBasics(report, intent.only) };
   }
+  else if (intent.kind === "playbook") speech = await playbookAnswer(intent.ask);
   else if (intent.kind === "status") speech = intent.asked ? await groundedStatus() : speakStatus(await snapshot());
   else if (intent.kind === "kill") {
     await setKill(prisma, intent.on);

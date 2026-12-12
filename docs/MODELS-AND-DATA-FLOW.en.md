@@ -192,6 +192,7 @@ The conclusion first: **defensive decisions never depend on a large model**. Rec
 | Evaluation, promotion, rollback, kill switch, governance, audit | The engine and SQLite |
 | Injection check | The local lexicon; the classifier is loaded locally if it has already been downloaded |
 | ARTEX adversary profile | Read-only material written into the code |
+| The four stations of the playbooks, and the decoys and counting at the door | Deterministic code that calls no model (see [THREAT-PLAYBOOKS.en.md](THREAT-PLAYBOOKS.en.md)) |
 
 ### 3.2 Situations
 
@@ -242,6 +243,7 @@ Athena itself has no analytics or reporting code. When `npm run dev` or the desk
 | `.cache/glm-5.2/` | One configuration file from the GLM-5.2 repository and a short note; also the weights, if you ran `npm run glm:install` by hand | Just delete it |
 | `.cache/security-audit/<repository name>/run-N/` | The coverage ledger, structured records and reports of each security-audit run | Delete it; the console's 「安全审计」 (security audit) page then shows nothing |
 | Five additions to the state folder | `canary.json` and `canary/` (the canary files and their record), `watch-beats.json` (watch readings per hour), `patch-pending.json` (since when each update has waited), `unseen-notices.json` (what the watch found and no page has shown yet; kind, time and name only) | Delete the watch counts, the waiting start and the waiting findings; the next reading rebuilds them. To start the canary files over, run `npm run basics -- canary reset`: deleting only the record and leaving the canary files is taken as a trip |
+| `door-watch.json` in the state folder | The door's record: requests and decoy requests for each of the last fourteen days, the count and last time of each of the four signs (and whether the door answered then or only counted), and the fake credential of this installation. No path, address or user agent a caller sent | Delete it; the next start makes a new fake credential |
 | The folder `ATHENA_BACKUP_DIR` points to | Snapshots of the ledger with their manifests. Without a passphrase they are not encrypted and contain what you said to Athena | Yours to manage; Athena removes only its own oldest snapshots |
 | State directory: `%LOCALAPPDATA%\athena\` on Windows, `~/.local/state/athena/` on Linux | `breaker-baseline.json` (the baseline of scheduled task names), `breaker-seen.json` (events already reported), `breaker.json` (firewall rules written and their expiry times) | Just delete them; the next reading builds a new baseline |
 | Local storage of the browser or the desktop shell, key `athena-bots-v1` | The conversations in the left column and the latest 80 messages of each conversation | Delete the conversations in the interface, or clear the browser's site data |
@@ -250,7 +252,7 @@ Athena itself has no analytics or reporting code. When `npm run dev` or the desk
 ## 6. Things that are never read
 
 - The clipboard and the keyboard.
-- File contents. There are only two exceptions, and from them only counts and names are taken: matched lines in the authentication log, and the commands in crontab. The basics check also reads the names of the keys in `.env` and the file's mode, looks for key-shaped strings in the build output and the source, and reads the SSH configuration file; key values are compared in memory only and never stored or shown. Separately, when you ask for a security audit, Athena reads this repository's own source, read-only, and sends excerpts only to the local model; it reads no other folder.
+- File contents. There are only two exceptions, and from them only counts and names are taken: matched lines in the authentication log, and the commands in crontab. The basics check also reads the names of the keys in `.env` and the file's mode, looks for key-shaped strings in the build output and the source, and reads the SSH configuration file; key values are compared in memory only and never stored or shown. Separately, when you ask for a security audit, Athena reads this repository's own source, read-only, and sends excerpts only to the local model; it reads no other folder. When the detection station of a playbook replays, it reads the sshd lines of the system sign-in log and the web server's access log, only to count, and keeps none of those lines; when the recon station looks at web roots, the private-key folder and the home folder, it reads file names, modification times and permissions only.
 - Process command-line arguments. Only process names are read.
 - Screen and camera images do not leave the page: inside the page they are shrunk to a 96×54 thumbnail, and only brightness, the share of red and the amount of change are computed. For the microphone, only the volume is computed; nothing is transcribed.
 - Other machines on the local network. Athena does not scan anything.

@@ -93,6 +93,12 @@ export async function runBasics(input: {
   sources?: { exposure?: typeof readExposure; patch?: typeof readPatch };
   /** The settings as the running server loaded them. Only the server has these; the terminal command reads the files. */
   loaded?: Record<string, string | undefined>;
+  /**
+   * Look only. The check keeps two things of its own up to date as it runs: it plants canary files
+   * that are missing, and it notes when a waiting update was first seen. A caller that promises to
+   * change nothing (the playbooks) asks for neither: what is there is read, and nothing is written.
+   */
+  observe?: boolean;
 }): Promise<BasicsReport> {
   const root = input.root ?? process.cwd();
   const env = input.env ?? process.env;
@@ -134,7 +140,7 @@ export async function runBasics(input: {
   const patch = await (input.sources?.patch ?? readPatch)(now);
   // By name where the names could be read, so that each waiting update is timed on its own.
   const waiting = patch.waitingNames ?? (patch.source === "apt" ? (patch.pendingSecurity == null ? null : patch.pendingSecurity > 0) : patch.pending == null ? null : patch.pending > 0);
-  patch.pendingDays = await notePending(path.join(state, "patch-pending.json"), waiting, now).catch(() => null);
+  patch.pendingDays = await notePending(path.join(state, "patch-pending.json"), waiting, now, !input.observe).catch(() => null);
   const patchGrade = beyondWsl(gradePatch(patch));
   const patchFacts = [
     patch.pending == null ? (patch.source === "none" ? null : "等待安装的更新有多少个，这次没读到") : `等待安装的更新 ${patch.pending} 个${patch.pendingSecurity ? `，其中安全更新 ${patch.pendingSecurity} 个` : ""}`,
@@ -228,7 +234,7 @@ export async function runBasics(input: {
   // 8. Canary files: an early sign of bulk file rewriting.
   const canaryFile = path.join(state, "canary.json");
   const folders = canaryFolders(state, env.ATHENA_CANARY_DIRS);
-  const planted = await plantCanaries(canaryFile, folders).catch(() => ({ planted: 0, armed: 0, skipped: folders }));
+  const planted = input.observe ? { planted: 0, armed: 0, skipped: [] as string[] } : await plantCanaries(canaryFile, folders).catch(() => ({ planted: 0, armed: 0, skipped: folders }));
   // Only what lies in the folders the settings list is looked at, and only those folders are named.
   const canary = await checkCanaries(canaryFile, folders);
   const ownOnly = folders.length <= 1;
@@ -252,7 +258,9 @@ export async function runBasics(input: {
     summary: canary.tripped.length
       ? describeTrips(canary.tripped, { own: folders[0] })
       : canary.armed === 0
-        ? "诱饵文件没有布置成功。"
+        ? input.observe
+          ? "诱饵文件还没有布置。这一次只看不动，没有去布置：做一次体检，或者让 Athena 的服务跑起来，就会布置。"
+          : "诱饵文件没有布置成功。"
         : `布置了 ${canary.armed} 个诱饵文件，${canary.away ? `看得到的 ${canary.armed - canary.away} 个` : ""}都没有被动过，每次值守读数都会看一眼。${gaps}${ownOnly && !ignored.length ? "现在只放在 Athena 自己的状态目录里，离你的文档太远，起不到多少预警作用。" : ""}`,
     next: canary.tripped.length
       ? "先确认是不是你自己动的。不是的话：断网，别关机，用另一台设备查这台电脑。"

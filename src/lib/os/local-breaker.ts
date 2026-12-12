@@ -19,14 +19,16 @@ export type BreakerReading = {
 };
 
 export type BreakerDecision = {
-  kind: "user" | "task" | "start" | "logon" | "canary";
-  slug: "moving-target" | "vendor-breaker" | "passkey-factory" | "ransom-shell";
+  kind: "user" | "task" | "start" | "logon" | "canary" | "door";
+  slug: "moving-target" | "vendor-breaker" | "passkey-factory" | "ransom-shell" | "antibody-plane" | "phish-antibody";
   policy: PolicyClass;
   seen: string;
   fact: string;
   subject: string;
   blockIp: string | null;
   signature: string;
+  /** A sign at the door that was only counted: the decoy pages and the refusal were switched off at the time. */
+  counted?: boolean;
 };
 
 const FAIL_MIN = 8;
@@ -316,8 +318,18 @@ export async function seenSignatures(now = Date.now()): Promise<string[]> {
   return (await readSeen(path.join(path.dirname(baselinePath()), "breaker-seen.json"), now)).map((row) => row.sig);
 }
 
-/** How long a finding stays quiet once it was announced. A burst of sign-ins is short-lived; the rest are not. */
-const quietFor = (signature: string) => (signature.startsWith("logon:") || signature.startsWith("told:logon:") ? 30 * 60 * 1000 : 12 * 60 * 60 * 1000);
+/**
+ * How long a finding stays quiet once it was announced. A burst of sign-ins is short-lived; the rest
+ * are not. A sign at the door carries the hour it was seen in, so its name is that one occurrence:
+ * it is said once and stays said for as long as the door's record can still show it (fourteen days),
+ * and a sign in another hour is another finding.
+ */
+const quietFor = (signature: string) => {
+  const name = signature.replace(/^told:/, "");
+  if (name.startsWith("logon:")) return 30 * 60 * 1000;
+  if (name.startsWith("door:")) return 15 * 24 * 60 * 60 * 1000;
+  return 12 * 60 * 60 * 1000;
+};
 
 type SeenRow = { sig: string; until: number };
 

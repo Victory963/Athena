@@ -132,6 +132,8 @@ ATHENA_PORT=3777
 
 `.env` 的文件名以点开头，在 macOS 和 Linux 的文件管理器里默认是隐藏的，用上面的命令打开最省事。
 
+**打算让它一直开着的话**：上面的 `npm run dev` 适合第一次试用和改代码。它是开发模式，会给每个请求留着调试记录，内存只涨不落，连续跑几天会自己停掉（实测五天半），值守也就跟着停了。平时使用请运行 `npm run serve`：它先构建一次（多等半分钟），再以正式模式启动，内存是平的。
+
 ## 7. 第一次对话
 
 页面左边是会话列表，右边是对话。标题下面有两行小字：
@@ -276,12 +278,13 @@ npm run bot
 | 想做什么 | 怎么做 |
 | --- | --- |
 | 停止 | 在运行 `npm run dev` 的终端里按 Ctrl + C |
-| 再次启动 | 进入 Athena 文件夹，运行 `npm run dev` |
+| 再次启动 | 进入 Athena 文件夹，运行 `npm run serve`（改代码时才用 `npm run dev`） |
 | 换端口 | `.env` 里写 `ATHENA_PORT=3777`，重启 |
-| 更新到最新版 | 停止后依次运行 `git pull`、`npm install`、`npm run setup`，再 `npm run dev`。用 ZIP 的话重新下载一次 |
+| 更新到最新版 | 停止后依次运行 `git pull`、`npm install`、`npm run setup`，再 `npm run serve`。用 ZIP 的话重新下载一次 |
 | 让演示账本回到初始状态 | 停止，删除 `prisma/dev.db`，运行 `npm run setup` |
 | 检查代码有没有被改坏 | `npm run check`，最后一行以 `self-check ok` 开头就没问题 |
 | 给这台电脑做一次基本功体检 | 对 Athena 说「体检」，或运行 `npm run basics`。它只读，不改任何设置（见 [AI-ERA-BASICS.zh.md](AI-ERA-BASICS.zh.md)） |
+| 拿一份威胁报告对照这台电脑 | 打开控制台的「防护剧本」页，把文章的文字贴进去；或运行 `npm run playbook -- protect 报告.txt`。它只读，不取网址，不启用任何检测（见 [THREAT-PLAYBOOKS.zh.md](THREAT-PLAYBOOKS.zh.md)） |
 | 备份 Athena 的账本 | 在 `.env` 里加一行 `ATHENA_BACKUP_DIR=…`，指向另一块盘上的文件夹，然后运行 `npm run basics -- backup`。它会顺带做一次恢复演练 |
 | 卸载 | 停止，删除整个 Athena 文件夹；再删除状态目录：Windows 是 `%LOCALAPPDATA%\athena`，Linux 是 `~/.local/state/athena`（macOS 上断路器不运行，一般没有这个目录）。装过的模型用 `ollama rm 模型名` 删除 |
 
@@ -296,6 +299,7 @@ npm run bot
 | 第一次 `npm run bot` 提示 `Electron failed to install correctly` | 下载 Electron 时网络断了 | 换个网络后运行 `node node_modules/electron/install.js`，再 `npm run bot` |
 | `npm run setup` 提示 `"prisma" is not installed` | 还没装依赖 | 先运行 `npm install` |
 | `address already in use` | 端口被别的程序占着 | 按第 6 节在 `.env` 里换端口 |
+| 开了几天之后 Athena 自己停了，终端最后几行有 `JavaScript heap out of memory` | 是用 `npm run dev` 启动的。开发模式给每个请求留着调试记录，内存只涨不落 | 改用 `npm run serve` 启动。内存用到六成时，对话里也会提前说一声 |
 | 浏览器里只显示一行 `{"error":"这个地址不是本机回环名……"}` | 用了 `127.0.0.1` 和 `localhost` 以外的地址打开 | 用 http://127.0.0.1:3030 打开 |
 | 发了消息，45 秒后显示 `这一轮没有返回。直接说对方这一手。` | 服务停了，或者模型太慢 | 看运行 `npm run dev` 的终端还在不在；在的话再发一次 |
 | `本机模型还在加载……` | 本机模型刚被叫醒 | 等几秒再发一次 |

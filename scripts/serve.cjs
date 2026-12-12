@@ -20,6 +20,17 @@
  * files and the coverage record keep going with no window on screen.
  * ATHENA_HEADLESS_WATCH=0 turns that off.
  *
+ * And one more: the door keeps count of who knocks (scripts/door-watch.cjs). A request for one of
+ * a few decoy addresses that no Athena page uses is answered slowly with a worthless page, a caller
+ * with the default user agent of an automated intrusion framework is refused, and both are noted for
+ * the watch. ATHENA_DECOYS=0 (in `.env` or in the shell) keeps the counting and the notes and turns
+ * the decoy pages and the refusal off.
+ *
+ * `dev` is for changing the code. Next's development server keeps debugging records for every
+ * request and its memory only grows (about 0.4 MB for each reading of the watch, measured), so a
+ * server left running in that mode stops by itself after some days. For everyday use the owner
+ * runs `npm run serve`: a production build, then `start`.
+ *
  * No shell and no npx, so it behaves the same on Windows, macOS and Linux.
  */
 const crypto = require("crypto");
@@ -28,6 +39,7 @@ const path = require("path");
 const next = require("next");
 const { launchConfig } = require("../electron/launch-config.cjs");
 const { createLimiter, describeFront } = require("./rate-limit.cjs");
+const { createDoorWatch, BODY_PEEK } = require("./door-watch.cjs");
 
 // Kept in step with LOOPBACK_HOST in src/lib/os/request-guard.ts.
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
@@ -84,7 +96,6 @@ function isCrossSite(req) {
   return false;
 }
 
-/** Refused at the door, uncounted: a cross-site call to the interface, or a cross-site write anywhere. */
 /**
  * The path of a request, as the application behind will see it. A request target can be written as
  * a whole address ("GET http://host/api/status"), with doubled slashes, with dot segments or with
@@ -106,6 +117,7 @@ function pathOf(target) {
   }
 }
 
+/** Refused at the door, uncounted: a cross-site call to the interface, or a cross-site write anywhere. */
 function refusedCrossSite(req, pathname) {
   if (!isCrossSite(req)) return false;
   return pathname.startsWith("/api/") || !SAFE_METHODS.has(String(req.method || "GET").toUpperCase());
@@ -140,10 +152,101 @@ function headlessWatch() {
   request.end(JSON.stringify({ watch: true, headless: true }));
 }
 
+/**
+ * The one door, as a function of its parts: the application behind it, the limiter, the door watch
+ * and the switch for the decoys. It is built this way so that the self-check can drive it with
+ * stand-ins, without a browser and without the application.
+ *
+ * `answers` is asked on every request, not once at start: Next loads `.env` into the process while
+ * it prepares, after this file has begun, and a switch read too early would miss what `.env` says.
+ * `internalOf` says whether a request is the server's own watch (the self-check passes a stand-in).
+ */
+function createHandler({ handle, limiter, door, front, answers, internalOf = isInternal }) {
+  return (req, res) => {
+    if (!hostAllowed(req.headers.host)) {
+      res.statusCode = 403;
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ error: "这个地址不是本机回环名。Athena 只接受发往 127.0.0.1 或 localhost 的请求。" }));
+      return;
+    }
+    // Said on every answer from here on, refusals included: the terminal check asks the front
+    // who it is, and a 429 to that question must not read as "there is no front".
+    res.setHeader("x-athena-front", front);
+    const pathname = pathOf(req.url);
+    if (pathname === null) {
+      res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      res.end("bad request target\n");
+      return;
+    }
+    if (refusedCrossSite(req, pathname)) {
+      res.statusCode = 403;
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ error: "这个请求来自别的站点或别的端口上的页面。Athena 的接口只给它自己的页面用。" }));
+      return;
+    }
+    const internal = internalOf(req);
+    // The app never sees this header, whoever sent it.
+    delete req.headers[INTERNAL_HEADER];
+    if (!internal) {
+      // Who knocks: counted for every request, before the limiter, so that a caller working through
+      // decoy addresses neither spends the owner's allowance nor hides behind it.
+      const noticed = door.arrive({ pathname, url: req.url, userAgent: req.headers["user-agent"], authorization: req.headers.authorization, cookie: req.headers.cookie, apiKey: req.headers["x-api-key"], answer: answers() });
+      if (noticed.action !== "pass") {
+        // The page that answers must not say whose door this is.
+        if (noticed.action !== "refuse") res.removeHeader("x-athena-front");
+        // Whatever is still being sent when the answer has gone out is not waited for.
+        res.on("finish", () => {
+          if (!req.complete) req.destroy();
+        });
+      }
+      if (noticed.action === "decoy") {
+        // What is posted to a decoy form is looked at for the fake credential, as far as a form is
+        // long, and the rest is let go as it arrives.
+        let peeked = "";
+        let seen = 0;
+        req.on("data", (chunk) => {
+          if (seen < BODY_PEEK) peeked += chunk.toString("latin1", 0, BODY_PEEK - seen);
+          seen += chunk.length;
+        });
+        req.on("error", () => undefined);
+        door.tarpit(noticed, (page) => {
+          if (peeked) door.carried(peeked);
+          if (res.writableEnded || res.destroyed) return;
+          // "nosniff": a page in a browser must not be able to load the fake settings file as a script and read the credential out of it.
+          res.writeHead(page.status, { "content-type": page.type, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+          res.end(page.body);
+        });
+        return;
+      }
+      if (noticed.action === "decoy-busy") {
+        res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Not found\n");
+        return;
+      }
+      if (noticed.action === "refuse") {
+        res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "这个请求带着自动化攻击框架默认的用户代理。Athena 不回应它。" }));
+        return;
+      }
+      res.on("finish", () => door.leave(res.statusCode));
+    }
+    const verdict = internal ? { ok: true } : limiter.check(req.method, pathname, callerKey(req.socket.remoteAddress));
+    if (!verdict.ok) {
+      res.statusCode = 429;
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("retry-after", String(verdict.retryAfterSec));
+      res.end(JSON.stringify({ error: `请求太密了，超过了每分钟的上限（${verdict.limited}）。${verdict.retryAfterSec} 秒后再试。` }));
+      return;
+    }
+    handle(req, res);
+  };
+}
+
 function start() {
   process.env.NEXT_TELEMETRY_DISABLED = process.env.NEXT_TELEMETRY_DISABLED ?? "1";
   const limiter = createLimiter();
   const front = describeFront();
+  const door = createDoorWatch();
   // The app reads this to report, in the basics check, that the front guard and the limits are in place.
   process.env.ATHENA_FRONT = front;
   process.env.ATHENA_LISTEN_PORT = String(config.port);
@@ -154,41 +257,7 @@ function start() {
       // Both handlers must be fetched after prepare().
       const handle = app.getRequestHandler();
       const upgrade = app.getUpgradeHandler();
-      const server = http.createServer((req, res) => {
-        if (!hostAllowed(req.headers.host)) {
-          res.statusCode = 403;
-          res.setHeader("content-type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ error: "这个地址不是本机回环名。Athena 只接受发往 127.0.0.1 或 localhost 的请求。" }));
-          return;
-        }
-        // Said on every answer from here on, refusals included: the terminal check asks the front
-        // who it is, and a 429 to that question must not read as "there is no front".
-        res.setHeader("x-athena-front", front);
-        const pathname = pathOf(req.url);
-        if (pathname === null) {
-          res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
-          res.end("bad request target\n");
-          return;
-        }
-        if (refusedCrossSite(req, pathname)) {
-          res.statusCode = 403;
-          res.setHeader("content-type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ error: "这个请求来自别的站点或别的端口上的页面。Athena 的接口只给它自己的页面用。" }));
-          return;
-        }
-        const internal = isInternal(req);
-        // The app never sees this header, whoever sent it.
-        delete req.headers[INTERNAL_HEADER];
-        const verdict = internal ? { ok: true } : limiter.check(req.method, pathname, callerKey(req.socket.remoteAddress));
-        if (!verdict.ok) {
-          res.statusCode = 429;
-          res.setHeader("content-type", "application/json; charset=utf-8");
-          res.setHeader("retry-after", String(verdict.retryAfterSec));
-          res.end(JSON.stringify({ error: `请求太密了，超过了每分钟的上限（${verdict.limited}）。${verdict.retryAfterSec} 秒后再试。` }));
-          return;
-        }
-        handle(req, res);
-      });
+      const server = http.createServer(createHandler({ handle, limiter, door, front, answers: () => process.env.ATHENA_DECOYS !== "0" }));
       server.on("upgrade", (req, socket, head) => {
         // A websocket is not covered by the browser's cross-origin rules, so the check is made here:
         // only Athena's own page may open one (in development that is Next's reload channel).
@@ -201,6 +270,9 @@ function start() {
       let watch = null;
       server.listen(config.port, config.host, () => {
         console.log(`Athena (${mode}) → ${config.origin}  [bound to ${config.host}]`);
+        // Said here because this is where an owner who types the command is looking. Measured: the
+        // development server gains memory with every request and stops after some days of running.
+        if (mode === "dev") console.log("开发模式（npm run dev）是改代码时用的：它给每个请求留着调试记录，内存只涨不落，连续跑几天会自己停掉。平时使用请改用 npm run serve。");
         if (process.env.ATHENA_HEADLESS_WATCH !== "0") {
           setTimeout(headlessWatch, 20_000).unref();
           watch = setInterval(headlessWatch, 60_000);
@@ -210,6 +282,7 @@ function start() {
       for (const signal of ["SIGINT", "SIGTERM"]) {
         process.on(signal, () => {
           if (watch) clearInterval(watch);
+          door.save();
           server.close();
           process.exit(0);
         });
@@ -225,4 +298,4 @@ function start() {
 // unit-test hostAllowed) must not start anything.
 if (require.main === module) start();
 
-module.exports = { hostAllowed, isInternal, isCrossSite, refusedCrossSite, callerKey, pathOf, start, INTERNAL_HEADER };
+module.exports = { hostAllowed, isInternal, isCrossSite, refusedCrossSite, callerKey, pathOf, createHandler, start, INTERNAL_HEADER };

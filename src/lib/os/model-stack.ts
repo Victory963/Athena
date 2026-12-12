@@ -205,23 +205,30 @@ async function chat(
   telemetry: string,
   extra?: Record<string, unknown>,
 ) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: `己方摘要：${telemetry.slice(0, 800)}\n用户说：${userText.slice(0, 400)}` },
-      ],
-      max_tokens: 1024,
-      temperature: 0.2,
-      ...extra,
-    }),
-    signal: AbortSignal.timeout(40000),
-  });
-  if (!response.ok) return null;
-  return replyText((await response.json()) as { choices?: { message?: { content?: string } }[] });
+  // A seat that does not answer in time, is not there, or answers something that is not JSON has
+  // given no answer: null, like a refusal by status. Left to throw, the timeout of a model that was
+  // still loading reached the owner as an empty error page instead of the sentence that says so.
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: SYSTEM },
+          { role: "user", content: `己方摘要：${telemetry.slice(0, 800)}\n用户说：${userText.slice(0, 400)}` },
+        ],
+        max_tokens: 1024,
+        temperature: 0.2,
+        ...extra,
+      }),
+      signal: AbortSignal.timeout(40000),
+    });
+    if (!response.ok) return null;
+    return replyText((await response.json()) as { choices?: { message?: { content?: string } }[] });
+  } catch {
+    return null;
+  }
 }
 
 export async function askDefender(
