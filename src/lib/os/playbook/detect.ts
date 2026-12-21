@@ -386,7 +386,7 @@ const DRAFTS: Draft[] = [
     techniques: ["T1595.002", "T1594", "T1595"],
     telemetry: "web-access-log",
     lookbackMin: 60,
-    logic: "访问日志里的用户代理以 artex-enrich/ 或 norma/ 开头。对方会换用户代理，所以这条只是旁证：有，值得看；没有，不说明没来过。",
+    logic: "访问日志里的用户代理以 artex-enrich/ 或 norma/ 开头。续作能改写、省略或设成相关性用的固定 UA，还能用 quiet 噪声档限速，所以这条只是旁证：有，值得看；没有，不说明没来过。",
     sigma: sigma({
       name: "framework-agent-on-your-web-server",
       title: "Default user agent of an automated intrusion framework",
