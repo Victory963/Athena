@@ -52,7 +52,7 @@ const NOT_AN_ACTOR =
 
 // Programs a report about an automated intrusion names. Recognising a name in a report is all this is for.
 const TOOL_NAMES =
-  /\b(?:ARTEX(?: Pro)?|nmap|netcat|telnet|whois|sqlmap|Ncrack|Nikto|Gobuster|ffuf|Metasploit|John the Ripper|Hashcat|Impacket|certutil|AdaptixC2|vshell|Cobalt Strike|Mimikatz|BloodHound|Rubeus|masscan|dirsearch|wget|curl)\b/gi;
+  /\b(?:ARTEX(?: Pro)?|nmap|netcat|telnet|whois|sqlmap|Ncrack|Nikto|Gobuster|ffuf|Metasploit|John the Ripper|Hashcat|Impacket|certutil|AdaptixC2|vshell|Cobalt Strike|Mimikatz|BloodHound|Rubeus|masscan|dirsearch|ScopeSentry|bbot|katana|wget|curl)\b/gi;
 // Names that are also ordinary words ("a sliver of the data") count when they are written as a name,
 // when they stand in a line that names another tool ("nmap, hydra, nuclei"), or when a line of a
 // list begins with one and goes on to say what it is ("hydra — a credential-testing tool").

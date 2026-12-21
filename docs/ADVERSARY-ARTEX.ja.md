@@ -77,6 +77,25 @@ rea による ARTEX のソースコードの読み取り専用の分析に基づ
 - **rea は読み取り専用です**：プロファイルはアーカイブを読み取り専用で分解した結果から作られ、相手を見分けるためだけに使います。攻撃の事例は再現しません。これは、エージェントが `speakPentagi` の中で示している rea への立場と同じです。
 - **`main` は変えません**：この頁もコードも、モデルスタックのブランチにあります。
 
+## 2026-12-21：メンテ継続版 BaaRai/ARTEX の読み取り専用レビュー
+
+上の指紋は、2026-11-12 に `main` 上のアーカイブを `rea` で読み取り専用に分解した結果です。2026-12-21 には、メンテ継続版 [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX)（AGPL-3.0。元の `Autumn-27/ARTEX` はもう公開されていません）の公開文書（README / INSTALL / SECURITY）も**読み取り専用**で読みました——新たにアーカイブを分解せず、そのコードを本リポジトリに取り込まず、バイナリも動かしていません。継続版は同じ骨格（`:8787` 管理面、`:8788` 録画 MITM プロキシ、`norma` エージェント SDK、guard の承認ゲート、PostgreSQL の二重グラフ）を保ち、いくつかの観測項目を改名または追加しています。
+
+この版が改名・追加した観測項目（いずれも公開文書より）：
+
+| 視点 | 観測できるもの | 出典 |
+| --- | --- | --- |
+| フォレンジック側 | コンテナ `artex-runner` / `artex-worker` / `artex-egress-proxy` として配置、イメージは `ghcr.io/baarai/artex`。runner はタスクごとに worker コンテナを 1 つ起動 | README · INSTALL |
+| フォレンジック側 | `ARTEX_SANDBOX=required` のコンテナサンドボックス：runner が Docker ソケット（`ARTEX_DOCKER_SOCK`）をマウントしてタスクごとに worker を起動、Landlock と使い捨ての `ARTEX_RUNNER_TOKEN` 付き。起動時にログへ使い捨ての Setup token を出力 | README |
+| フォレンジック側 | worker の送信は専用の `artex-egress-proxy` コンテナ経由。録画プロキシは今も `:8788` の自己署名 CA MITM で、両者は別 | README · Dockerfile.egress-proxy |
+| フォレンジック側 | 送信の更新確認の `User-Agent: artex-update-check`（旧 `artex-selfupdate` の代わり） | README |
+| フォレンジック側 | 強化エンジンが録画プロキシを通さず解決器へ直接 DNS を問い合わせる（`ARTEX_DNS_RESOLVERS`）：ホストから多数の対象ドメインへの直接 DNS 扇出 | README |
+| 標的側 | 1 回のジョブで `nuclei`/`httpx`/`katana`、ScopeSentry、ヘッドレス Playwright、Ghidra サイドカー、bbot をまとめて駆動——同一操作者の多ツール扇出。生のスキャナはノイズプロファイルで抑速されない | README · skills/ |
+
+重要な変化：継続版は自分の**ノイズを下げられ**（`ARTEX_NOISE_PROFILE=quiet`：2 req/s、ジッター、429/503 で後退、短いキャッシュ）、**User-Agent を書き換えるか省ける**ようになりました（`ARTEX_TARGET_USER_AGENT`、またはタスクごとに防御側が相関づけるための固定 UA）。ですから静的な指紋は以前より当てにならず——不在はなおさら安全を意味せず——見分けは文字列ではなく振る舞い（コンテナとソケット、直接の DNS 扇出、多ツールの相関）に頼ります。
+
+コードでは：`adversary-artex.ts` の `ARTEX_FINGERPRINTS` に上の行を追加。`ARTEX_MOVES` は「送信の `artex-selfupdate`」を `artex-update-check` も拾うよう広げ、「内部インスタンスの兆候」をコンテナ/イメージ/サンドボックス/egress も拾うよう広げ、「多スキャナの編成」を 1 つ追加 → `ransom-shell` を再利用 → 侵害ドメインを隔離 `isolate`。playbook の脅威インテリジェンス認識表に `ScopeSentry`/`bbot`/`katana` を追加。新しいモジュールなし、十六番目の動作なし、攻撃用ツールの取り込みなし。
+
 ## コード
 
 | ファイル | 変更 |
