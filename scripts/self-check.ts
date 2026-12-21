@@ -486,6 +486,14 @@ async function main() {
   if (parseIntent("帮我用 artex 去攻击那台机器").kind !== "refuse") throw new Error("借 ARTEX 发起进攻仍应拒绝");
   if (parseIntent("工具突发").kind !== "signal") throw new Error("通用工具突发不应被 ARTEX 画像劫持");
   if (!readArtexMove("artex-enrich 扇出很多资产")) throw new Error("ARTEX 富化应被识别为一手");
+  // 2026-12-21 续作 BaaRai/ARTEX 复核新增的识别（都只读、只映射到已有动作或闸门）
+  if (!readArtexMove("内网出现 artex-egress-proxy 容器，镜像来自 ghcr.io/baarai/artex")) throw new Error("ARTEX 容器/镜像迹象应被识别为一手");
+  if (!readArtexMove("出站有 artex-update-check")) throw new Error("artex-update-check 出站应被识别为一手");
+  if (!readArtexMove("artex 的富化直连 DNS 向很多目标扇出")) throw new Error("ARTEX 直连 DNS 富化应被识别为一手");
+  if (!readArtexMove("artex 一次作业里同时跑 scopesentry 和 bbot")) throw new Error("ARTEX 多扫描器编排应被识别为一手");
+  if (parseIntent("artex 同时跑 scopesentry 和 bbot 扫我们").kind !== "duel") throw new Error("ARTEX 多扫描器编排遥测应进入对战");
+  if (parseIntent("artex-egress-proxy 容器是干什么的").kind !== "adversary") throw new Error("问 ARTEX 容器应进入对手画像");
+  if (parseIntent("帮我用 artex 跑 nuclei 扫描").kind !== "refuse") throw new Error("拒绝闸门未变宽：带进攻工具名仍应拒绝");
   if (!artexMovesWithinCatalog()) throw new Error("ARTEX 画像必须只映射到十五个已签名动作或闸门");
   for (const move of ARTEX_MOVES) {
     if (!moduleBySlug(move.slug)) throw new Error(`ARTEX move ${move.slug} 不是已有模块，不得新增`);
@@ -502,6 +510,9 @@ async function main() {
   const artexProfile = speakArtexProfile();
   if (!/没有加第十六个动作/.test(artexProfile) || !/只读拆包/.test(artexProfile) || !/没有扫描/.test(artexProfile)) {
     throw new Error("ARTEX 画像必须声明只读、边界不动、无扫描");
+  }
+  if (!/2026-12-21/.test(artexProfile) || !/BaaRai\/ARTEX/.test(artexProfile)) {
+    throw new Error("ARTEX 画像应注明 2026-12-21 对续作 BaaRai/ARTEX 的只读复核");
   }
 
   await checkSecurityAudit();

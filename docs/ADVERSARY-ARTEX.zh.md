@@ -77,6 +77,25 @@ flowchart TB
 - **rea 只读**：画像来自对归档的只读拆包，只用来认人，不复现进攻案例——和代理在 `speakPentagi` 里对 rea 的立场一致。
 - **`main` 不改**：这一页和代码都在模型栈分支上。
 
+## 2026-12-21：对维护中续作 BaaRai/ARTEX 的只读复核
+
+上面那份指纹来自 2026-11-12 用 rea 只读拆 `main` 上的归档。2026-12-21 又**只读**了维护中续作 [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX)（AGPL-3.0；原 `Autumn-27/ARTEX` 已不公开）的公开文档（README / INSTALL / SECURITY）——没有新拆归档，没有把它的代码拉进本仓库，没有跑任何二进制。续作沿用同一套骨架（`:8787` 管理面、`:8788` 录制 MITM 代理、`norma` 代理 SDK、guard 审批闸、PostgreSQL 双图），只是改名或新增了一些可观测项。
+
+这版新增或改名的可观测项（都来自公开文档）：
+
+| 视角 | 可观测 | 出处 |
+| --- | --- | --- |
+| 取证侧 | 部署成容器 `artex-runner` / `artex-worker` / `artex-egress-proxy`，镜像来自 `ghcr.io/baarai/artex`；runner 按任务起一个 worker 容器 | README · INSTALL |
+| 取证侧 | `ARTEX_SANDBOX=required` 容器沙箱：runner 挂 Docker 套接字（`ARTEX_DOCKER_SOCK`）按任务起 worker，配 Landlock 和一次性 `ARTEX_RUNNER_TOKEN`，启动日志打印一次性 Setup token | README |
+| 取证侧 | worker 出站走专用 `artex-egress-proxy` 容器；录制代理仍是 `:8788` 自签 CA MITM，两者分开 | README · Dockerfile.egress-proxy |
+| 取证侧 | 出站更新检查 `User-Agent: artex-update-check`（取代旧的 `artex-selfupdate`） | README |
+| 取证侧 | 富化引擎直连解析器查 DNS，不走录制代理（`ARTEX_DNS_RESOLVERS`）：主机对很多目标域名的直连 DNS 扇出 | README |
+| 目标侧 | 一次作业关联驱动 `nuclei`/`httpx`/`katana`、ScopeSentry、无头 Playwright、Ghidra 边车、bbot——同一操作者的多工具扇出；原始扫描器不被噪声档限速 | README · skills/ |
+
+一个要紧的变化：续作能**调低自己的噪声**（`ARTEX_NOISE_PROFILE=quiet`：2 req/s、抖动、遇 429/503 退避、短缓存），还能**改写或省略 User-Agent**（`ARTEX_TARGET_USER_AGENT`，或按任务设一个给防守方做相关性的固定 UA）。所以静态指纹比以前更不可靠——缺席更不等于安全，认它要靠行为（容器与套接字、直连 DNS 扇出、多工具关联），而不是某个字符串。
+
+落到代码里：`adversary-artex.ts` 的 `ARTEX_FINGERPRINTS` 加了上面几条；`ARTEX_MOVES` 把「出站 `artex-selfupdate`」扩到也认 `artex-update-check`，把「内网实例迹象」扩到也认容器/镜像/沙箱/egress，并新增一条「多扫描器编排」→ 复用 `ransom-shell` → 隔离受损域 `isolate`；playbook 的威胁情报识别表加了 `ScopeSentry`/`bbot`/`katana`。没有新增模块，没有第十六个动作，没有引入任何进攻工具。
+
 ## 代码
 
 | 文件 | 改动 |
