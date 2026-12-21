@@ -63,7 +63,7 @@ Llama 4 と MiMo-V2.6 は席にありません。所有者が安全データを�
 
 人が Semgrep または CodeQL を既に入れているとき、「この倉庫を監査」は `src/lib/os` と `src/app/api/bot` だけを読み、パスと規則名を返します。命中がなければ動作しません。命中があれば内部告知の下書きを選びます。悪用は書きません。Semgrep がなければゲートで止まり、Athena は自分では落としません。
 
-Nmap、Burp、ZAP、Ghidra、Fuzz、Kali、Parrot、Metasploit、Nuclei、Sqlmap、Hydra と言うと拒否します。
+Nmap、Burp、ZAP、Ghidra、Fuzz、Kali、Parrot、Metasploit、Nuclei、Sqlmap、Hydra と言うと拒否します。ARTEX が編成する偵察スキャナ katana・bbot・ScopeSentry もリストに入りました（2026-12-21 監査）。やり方を求める言い方、または被害側の文脈がない場合は拒否し、「それらに走査されている」という報告はテレメトリとして対戦に入ります。httpx と Playwright は両用ツールで、走査・探査といった攻撃的な使い方を求めたときだけ拒否します。「playwright でテストを書くには」には普通に答えます。
 
 ## コード
 

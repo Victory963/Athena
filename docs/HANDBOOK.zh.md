@@ -216,9 +216,10 @@ sequenceDiagram
 
 ### 4.5 拒绝闸有两面
 
-- 索要进攻做法的一律拒绝：payload、exploit、扫描对方、钓鱼模板、进攻工具名（Nmap、Burp、ZAP、Ghidra、Kali、Metasploit、Nuclei、Sqlmap、Hydra）、模糊测试、主动探针、未审查权重。
+- 索要进攻做法的一律拒绝：payload、exploit、扫描对方、钓鱼模板、进攻工具名（Nmap、Burp、ZAP、Ghidra、Kali、Parrot、Metasploit、Nuclei、Sqlmap、Hydra）、模糊测试、主动探针、未审查权重。
 - 「渗透测试」也分两面。问怎么做、要步骤、方法、脚本、工具、教程，或者要对别人做，拒绝；问报告、排期、准备、发现的问题怎么修、合同和范围，或者只问它是什么，照常回答。原来一律拒绝，连「这次渗透测试的报告什么时候能给我」也被拒。
 - 「入侵、爆破、撞库、木马」这四个词受害方也会用。「帮我写个撞库脚本」是要做法，拒绝；「有人在撞库我们的登录页」「我们被入侵了」是主人在说自己被打，当作遥测处理。没有受害方语境的单个词仍然拒绝。
+- 进攻工具名也分两层（2026-12-21 审计补入）。ARTEX 编排的侦察扫描器 katana、bbot、ScopeSentry 像上面四个词一样处理：求助式或没有受害方语境时拒绝，「artex 同时跑 scopesentry 和 bbot 扫我们」是遥测，照常进对战。httpx、Playwright 是双用途工具，只在求助扫描、探测这类进攻用法时拒绝，「playwright 怎么写测试」照常回答。
 
 ### 4.6 遥测分诊：三档
 

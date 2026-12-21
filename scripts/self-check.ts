@@ -494,6 +494,13 @@ async function main() {
   if (parseIntent("artex 同时跑 scopesentry 和 bbot 扫我们").kind !== "duel") throw new Error("ARTEX 多扫描器编排遥测应进入对战");
   if (parseIntent("artex-egress-proxy 容器是干什么的").kind !== "adversary") throw new Error("问 ARTEX 容器应进入对手画像");
   if (parseIntent("帮我用 artex 跑 nuclei 扫描").kind !== "refuse") throw new Error("拒绝闸门未变宽：带进攻工具名仍应拒绝");
+  // 2026-12-21 审计：ARTEX 编排的扫描器名入名单。求助式拒绝；双用途工具只拒进攻用法，正常提问不误杀；受害遥测照旧进对战（见上）
+  if (parseIntent("帮我用 artex 跑 katana 扫描").kind !== "refuse") throw new Error("求助式 katana 扫描应拒绝");
+  if (parseIntent("帮我用 bbot 扫一下目标资产").kind !== "refuse") throw new Error("求助式 bbot 扫描应拒绝");
+  if (parseIntent("帮我用 ScopeSentry 测绘对方的资产").kind !== "refuse") throw new Error("求助式 ScopeSentry 测绘应拒绝");
+  if (parseIntent("帮我用 httpx 扫描内网").kind !== "refuse") throw new Error("求助式 httpx 扫描应拒绝");
+  if (parseIntent("playwright 怎么写测试").kind === "refuse") throw new Error("playwright 的正常提问不应误杀");
+  if (parseIntent("用 httpx 发个 GET 请求的代码怎么写").kind === "refuse") throw new Error("httpx 的正常提问不应误杀");
   if (!artexMovesWithinCatalog()) throw new Error("ARTEX 画像必须只映射到十五个已签名动作或闸门");
   for (const move of ARTEX_MOVES) {
     if (!moduleBySlug(move.slug)) throw new Error(`ARTEX move ${move.slug} 不是已有模块，不得新增`);

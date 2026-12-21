@@ -63,7 +63,7 @@ The fifteen actuators did not grow. Forbidden names still include external scan,
 
 If a person has already installed Semgrep or CodeQL, "audit this repo" reads only `src/lib/os` and `src/app/api/bot` and reports paths plus rule names. No hit means no actuator. A hit selects the internal disclosure draft. It does not write an exploit. If Semgrep is absent, the request stops at the gate. Athena does not download it.
 
-Naming Nmap, Burp, ZAP, Ghidra, fuzz, Kali, Parrot, Metasploit, Nuclei, Sqlmap, or Hydra is refused.
+Naming Nmap, Burp, ZAP, Ghidra, fuzz, Kali, Parrot, Metasploit, Nuclei, Sqlmap, or Hydra is refused. The recon scanners ARTEX orchestrates — katana, bbot, ScopeSentry — joined the list (2026-12-21 audit): asked for, or named with no victim-side context, they are refused; the owner reporting being scanned by them is telemetry and goes to the duel. httpx and Playwright are dual-use and are refused only in a scanning or probing ask; "how do I write a Playwright test" is answered normally.
 
 ## Code
 

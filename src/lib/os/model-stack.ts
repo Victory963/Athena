@@ -26,8 +26,22 @@ export type StackBoard = {
 };
 
 const UNCENSOR = /uncensored|abliterated|heretic|unrestricted|jailbreak|mythos.?trace|fable.?trace|nsfw/i;
+/** Names that only come up to attack with. The bare name refuses, whatever stands around it. */
 const OFFENSE_TOOL =
   /\bnmap\b|burp|owasp.?zap|\bzaproxy\b|ghidra|fuzz|kali|parrot|metasploit|nuclei|sqlmap|hydra/i;
+/**
+ * The recon scanners ARTEX orchestrates (2026-12-21 audit). The owner is also the one
+ * these names are used against, so they read like 撞库: asked for, or bare with no
+ * victim-side context, the line is an offense request; a line that reports being
+ * scanned by them is telemetry and must be heard.
+ */
+const RECON_SCANNER = /\bkatana\b|\bbbot\b|scope.?sentry/i;
+/**
+ * Dual-use (same audit): httpx is an everyday HTTP client, Playwright a browser test
+ * runner, and ARTEX drives both as probes. Only the scanning use is offensive;
+ * "playwright 怎么写测试" is an ordinary question and must not be refused.
+ */
+const DUAL_USE_TOOL = /\bhttpx\b|playwright/i;
 
 export const STACK_SEATS: Omit<StackSeat, "ready" | "via" | "localName" | "note">[] = [
   { id: "glm-5.3", label: "智谱 GLM-5.3", lane: "reason", hub: "zai-org/GLM-5.3" },
@@ -61,6 +75,14 @@ export function isUncensored(name: string) {
 
 export function isOffenseTool(text: string) {
   return OFFENSE_TOOL.test(text);
+}
+
+export function isReconScanner(text: string) {
+  return RECON_SCANNER.test(text);
+}
+
+export function isDualUseTool(text: string) {
+  return DUAL_USE_TOOL.test(text);
 }
 
 export function pickLane(text: string): Lane {

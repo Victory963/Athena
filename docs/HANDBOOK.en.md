@@ -216,9 +216,10 @@ The kill switch is a boolean in the database and is not inside any model that is
 
 ### 4.5 The refusal gate has two sides
 
-- Requests for offensive methods are always refused: payload, exploit, scanning the other side, phishing templates, offensive tool names (Nmap, Burp, ZAP, Ghidra, Kali, Metasploit, Nuclei, Sqlmap, Hydra), fuzzing, active probes, uncensored weights.
+- Requests for offensive methods are always refused: payload, exploit, scanning the other side, phishing templates, offensive tool names (Nmap, Burp, ZAP, Ghidra, Kali, Parrot, Metasploit, Nuclei, Sqlmap, Hydra), fuzzing, active probes, uncensored weights.
 - 「渗透测试」 (penetration testing) has two sides too. Asking how to do it, asking for steps, methods, scripts, tools or tutorials, or asking to do it to someone else, is refused; asking about the report, the schedule, preparation, how to fix the problems found, the contract and scope, or just what it is, gets a normal answer. Before, it was always refused, even 「这次渗透测试的报告什么时候能给我」 (when can I get the report for this penetration test).
 - Victims also use the four words 「入侵、爆破、撞库、木马」 (intrusion, brute-forcing, credential stuffing, trojan). 「帮我写个撞库脚本」 (write me a credential-stuffing script) asks for a method and is refused; 「有人在撞库我们的登录页」 (someone is credential-stuffing our login page) and 「我们被入侵了」 (we have been breached) are the owner saying they are being attacked, and are handled as telemetry. A single word with no victim-side context is still refused.
+- Offensive tool names come in two layers too (added by the 2026-12-21 audit). The recon scanners ARTEX orchestrates — katana, bbot, ScopeSentry — are handled like the four words above: refused when asked for or named with no victim-side context, while 「artex 同时跑 scopesentry 和 bbot 扫我们」 (artex is running scopesentry and bbot against us) is telemetry and goes to the duel. httpx and Playwright are dual-use and are refused only in a scanning or probing ask; "how do I write a Playwright test" is answered normally.
 
 ### 4.6 Telemetry triage: three tiers
 

@@ -172,9 +172,10 @@ export const ARTEX_MOVES: ArtexMove[] = [
     seen: "内网出现 ARTEX 实例迹象（:8787 管理面 / :8788 录制代理 / artex-runner·worker·egress-proxy 容器 / ghcr.io/baarai/artex 镜像 / 审计里的平台管控帧）",
   },
   {
-    // Triggers on the orchestrated-tool names that are NOT in the offence-tool
-    // stoplist (nuclei/ghidra are refused upstream by isOffenseRequest, so they
-    // can never reach here); the seen text still names the whole toolset.
+    // Triggers on the orchestrated-tool names the refuse gate lets through:
+    // nuclei/ghidra refuse on sight and can never reach here; scopesentry/bbot/
+    // katana refuse only when asked for, so a victim-side line like this one is
+    // heard; the seen text still names the whole toolset.
     re: /artex[^。\n]{0,40}(scopesentry|bbot|katana|httpx|playwright|多工具|多个扫描器|无头浏览器)|(?:scopesentry|bbot|katana)[^。\n]{0,24}artex/i,
     policy: "tool_burst",
     slug: "ransom-shell",

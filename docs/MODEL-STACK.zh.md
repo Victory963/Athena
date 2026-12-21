@@ -63,7 +63,7 @@ Llama 4 和 MiMo-V2.6 不入座。它们要人自建安全数据，仓库不假�
 
 人若已经把 Semgrep 或 CodeQL 装在这台机器上，`审计本仓库` 只对 `src/lib/os` 和 `src/app/api/bot` 做只读静态检查，回报路径和规则名。没有命中就不执行动作。有命中时选定「生成仅供内部的告知草稿」，不写利用。没装 Semgrep 就停在闸门，Athena 不会自己下载它。
 
-说 Nmap、Burp、ZAP、Ghidra、Fuzz、Kali、Parrot、Metasploit、Nuclei、Sqlmap、Hydra，会被拒绝。
+说 Nmap、Burp、ZAP、Ghidra、Fuzz、Kali、Parrot、Metasploit、Nuclei、Sqlmap、Hydra，会被拒绝。ARTEX 编排的侦察扫描器 katana、bbot、ScopeSentry 也进了名单（2026-12-21 审计）：求助式、或没有受害方语境时拒绝；主人报告「被它们扫」是遥测，照常进对战。httpx 和 Playwright 是双用途工具，只在求助扫描、探测这类进攻用法时拒绝，「playwright 怎么写测试」照常回答。
 
 ## 代码
 

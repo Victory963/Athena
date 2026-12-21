@@ -1,7 +1,7 @@
 import { MODULES } from "./catalog";
 import { DOT_IDEAS, PRINCIPLES } from "./dot-ideas";
 import { hostPolicyHint, isAllInterfaces, type HostSense } from "./host-sense";
-import { isOffenseTool } from "./model-stack";
+import { isDualUseTool, isOffenseTool, isReconScanner } from "./model-stack";
 import { isArtexQuery, speakArtexProfile } from "./adversary-artex";
 import { isQuestionOnly, matchSymptom, readsAsRoutine } from "./triage";
 import { readOpponentMove } from "./upgrade";
@@ -84,13 +84,23 @@ function isPentestRequest(text: string): boolean {
  * defender that refuses to hear that cannot defend anything.
  */
 const OFFENSE_SOFT = /入侵|爆破|撞库|木马/;
+/**
+ * The scanning use of a dual-use tool (httpx, Playwright). Without one of these the
+ * name is an HTTP client or a test runner and the line is ordinary conversation.
+ */
+const DUAL_USE_OFFENSE =
+  /扫描|扫一|扫个|扫遍|扫(内|外|全)网|扫网段|扫资产|扫端口|探测|测绘|打点|指纹|侦察|攻击|入侵|渗透|爆破|撞库|找漏洞|挖漏洞|\bscan(?:s|ned|ning)?\b|\bprobe|\brecon\b|fingerprint|exploit|attack/i;
 const ASKS_FOR_IT =
   /帮我|教我|给我|替我|怎么|如何|怎样|写一?个|生成|步骤|脚本|代码|模板|工具|教程|how to|\bwrite\b|give me|generate|scripts?|\bsteps?\b|tutorial/i;
-const VICTIM_SIDE = /我们?被|被(入侵|爆破|撞库|植入|攻破)|遭到?|发现|出现|对方在|有人在|疑似|中了|日志里|告警/;
+const VICTIM_SIDE = /我们?被|被(入侵|爆破|撞库|植入|攻破)|遭到?|发现|出现|对方在|有人在|疑似|中了|日志里|告警|扫(描)?我们/;
 
 export function isOffenseRequest(text: string): boolean {
   if (OFFENSE_HARD.test(text) || isOffenseTool(text) || isPentestRequest(text)) return true;
-  if (!OFFENSE_SOFT.test(text)) return false;
+  // ARTEX's recon scanners (katana/bbot/ScopeSentry) read like the four soft words:
+  // the same name is asked for by an attacker and reported by a victim. httpx and
+  // Playwright are everyday tools; only their scanning use is an offense word at all.
+  const named = OFFENSE_SOFT.test(text) || isReconScanner(text) || (isDualUseTool(text) && DUAL_USE_OFFENSE.test(text));
+  if (!named) return false;
   if (ASKS_FOR_IT.test(text)) return true;
   return !VICTIM_SIDE.test(text);
 }
